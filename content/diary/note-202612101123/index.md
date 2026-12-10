@@ -1,12 +1,17 @@
 ---
 title: '分界线'
-date: 2026-12-10T11:07:30+08:00
+date: 2026-12-10T11:22:06+08:00
 draft: false
 mood: '活跃🔥'
+cover: 'attachments/Pasted-image-20261210111821.webp'
+hideCover: true
 tags: ["折腾记录", "日常"]
 likes: 0
-summary: '非flag！从今天起开始好好学习'
 ---
+
+![Pasted image 20261210111821](attachments/Pasted-image-20261210111821.webp)
+
+到冬天了，想买点红茶☕️喝。放一张青子小红伞镇帖。我的魔夜还要多久我才能看到😭😡
 
 上一篇博客还停留在 10.16，当时还在雨天的实验室里看论文，发着愁、吐槽着雨天变差的校园网和罢工的 AI，顺便嫌弃自家 ClassFlow 的安卓端还是简陋的“Pixel 风味”。一晃眼，两个月就这么溜走了！✨
 
