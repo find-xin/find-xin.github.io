@@ -3,7 +3,7 @@ title: '博客搭建'
 date: 2026-10-03T00:16:48+08:00
 draft: false
 mood: '惬意'
-tags: ['blog']
+tags: ["blog", "博客", "折腾记录"]
 likes: 0
 ---
 

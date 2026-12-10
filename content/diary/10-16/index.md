@@ -5,7 +5,7 @@ draft: false
 mood: '摸鱼 🐟'
 cover: 'attachments/Pasted-image-20261015193140.webp'
 hideCover: true
-tags: ["日常"]
+tags: ["日常", "折腾记录"]
 likes: 0
 ---
 
