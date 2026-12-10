@@ -18,7 +18,11 @@ ROOT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 cd "$ROOT_DIR"
 
 # 注入 macOS 常用命令路径 (Homebrew Apple Silicon / Intel)
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+if [ "$(uname -s)" = "Darwin" ]; then
+    export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+fi
+
+OS_NAME="$(uname -s)"
 
 # 终端色彩定义
 BOLD='\033[1m'
@@ -38,6 +42,10 @@ find_hugo() {
         echo "/opt/homebrew/bin/hugo"
     elif [ -x "/usr/local/bin/hugo" ]; then
         echo "/usr/local/bin/hugo"
+    elif [ -x "/usr/bin/hugo" ]; then
+        echo "/usr/bin/hugo"
+    elif [ -x "$HOME/.local/bin/hugo" ]; then
+        echo "$HOME/.local/bin/hugo"
     else
         echo ""
     fi
@@ -59,13 +67,36 @@ find_python() {
 HUGO_BIN="$(find_hugo)"
 PY_BIN="$(find_python)"
 
+# 获取监听指定端口的进程 PID（兼容 macOS / Linux）
+port_pids() {
+    local port="$1"
+    local pids=""
+    if command -v lsof >/dev/null 2>&1; then
+        pids="$(lsof -ti:"$port" 2>/dev/null || true)"
+    fi
+    if [ -z "$pids" ] && command -v fuser >/dev/null 2>&1; then
+        pids="$(fuser "$port/tcp" 2>/dev/null || true)"
+    fi
+    echo "$pids" | tr -s ' ' '\n' | sed '/^$/d'
+}
+
 # 获取进程 PID
 get_hugo_pid() {
-    lsof -ti:1314 2>/dev/null | head -n 1 || pgrep -f "hugo server" 2>/dev/null | head -n 1 || true
+    local pid
+    pid="$(port_pids 1314 | head -n 1)"
+    if [ -z "$pid" ]; then
+        pid="$(pgrep -f "hugo server" 2>/dev/null | head -n 1 || true)"
+    fi
+    echo "$pid"
 }
 
 get_dash_pid() {
-    lsof -ti:2026 2>/dev/null | head -n 1 || pgrep -f "dashboard.py" 2>/dev/null | head -n 1 || true
+    local pid
+    pid="$(port_pids 2026 | head -n 1)"
+    if [ -z "$pid" ]; then
+        pid="$(pgrep -f "dashboard.py" 2>/dev/null | head -n 1 || true)"
+    fi
+    echo "$pid"
 }
 
 # 停止服务
@@ -75,14 +106,14 @@ stop_services() {
     local h_pid=$(get_hugo_pid)
     if [ -n "$h_pid" ]; then
         echo -e "   正在终止 Hugo 服务 (PID: $h_pid)..."
-        lsof -ti:1314 | xargs kill -9 2>/dev/null || true
+        port_pids 1314 | while read -r pid; do [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null || true; done
         pkill -9 -f "hugo server" 2>/dev/null || true
     fi
 
     local d_pid=$(get_dash_pid)
     if [ -n "$d_pid" ]; then
         echo -e "   正在终止管理控制台 (PID: $d_pid)..."
-        lsof -ti:2026 | xargs kill -9 2>/dev/null || true
+        port_pids 2026 | while read -r pid; do [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null || true; done
         pkill -9 -f "dashboard.py" 2>/dev/null || true
     fi
 
@@ -116,7 +147,11 @@ show_status() {
 # 仅启动 Hugo
 start_hugo() {
     if [ -z "$HUGO_BIN" ]; then
-        echo -e "${RED}❌ 错误：未找到 Hugo 程序，请先安装 Hugo (brew install hugo)${NC}"
+        if [ "$OS_NAME" = "Darwin" ]; then
+            echo -e "${RED}❌ 错误：未找到 Hugo 程序，请先安装 Hugo (brew install hugo)${NC}"
+        else
+            echo -e "${RED}❌ 错误：未找到 Hugo 程序，请先安装 Hugo (sudo pacman -S hugo)${NC}"
+        fi
         exit 1
     fi
 
@@ -144,7 +179,7 @@ start_hugo() {
 # 仅启动控制台
 start_dashboard() {
     if [ -z "$PY_BIN" ]; then
-        echo -e "${RED}❌ 错误：未找到 Python 3 环境，请先安装 Python 3${NC}"
+        echo -e "${RED}❌ 错误：未找到 Python 3 环境，请先安装 Python 3 (macOS: brew install python / Linux: sudo pacman -S python)${NC}"
         exit 1
     fi
 

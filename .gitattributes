@@ -1,0 +1,9 @@
+# 统一换行符，避免 macOS / Linux / Windows 之间 clone 后脚本失效
+*.sh text eol=lf
+*.command text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.desktop text eol=lf

@@ -4,7 +4,7 @@
 dashboard.py - 博客桌面级可视化管理后台 (Web Dashboard 3.0 Ultimate)
 零外部依赖，纯原生运行，双击直接启动。
 新增与优化功能：
-1. ✍️ 发布工作台：macOS 原生文件选择器、近期笔记智能探测、Obsidian attachments 与 Jupyter .ipynb 一键转换
+1. ✍️ 发布工作台：系统原生文件选择器（macOS 访达 / Linux zenity·kdialog）、近期笔记智能探测、Obsidian attachments 与 Jupyter .ipynb 一键转换
 2. 🖼️ 光影相册工作台：单图添加 + 📁 批量目录导入，自动计算物理长宽比、转码高质量 WebP、自动全局编号、写入 YAML
 3. 🔍 画廊交互式灯箱：在控制台内直接点击预览大图、查看图片比例与元数据
 4. 📚 全站文章管理：一键下架/重新上架、一键彻底清理、✏️ 一键在 Obsidian / 本地编辑器中打开
@@ -26,6 +26,7 @@ import socket
 import re
 import time
 import atexit
+import struct
 from functools import lru_cache
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -50,6 +51,9 @@ from publish_obsidian import (
 
 PORT = 2026
 HUGO_PROCESS = None
+
+IS_MAC = sys.platform == 'darwin'
+IS_LINUX = sys.platform.startswith('linux')
 
 MIME_TYPES = {
     '.webp': 'image/webp',
@@ -121,6 +125,8 @@ def get_hugo_bin() -> str:
         shutil.which('hugo'),
         '/opt/homebrew/bin/hugo',
         '/usr/local/bin/hugo',
+        '/usr/bin/hugo',
+        str(Path.home() / '.local' / 'bin' / 'hugo'),
         str(Path.home() / 'go/bin/hugo'),
     ]
     for c in candidates:
@@ -143,7 +149,8 @@ def start_hugo_server():
     try:
         hugo_bin = get_hugo_bin()
         env = os.environ.copy()
-        env['PATH'] = f"/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
+        if IS_MAC:
+            env['PATH'] = f"/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
         HUGO_PROCESS = subprocess.Popen(
             [hugo_bin, 'server', '-D', '--port', '1314', '--bind', '0.0.0.0', '-b', 'http://localhost:1314/', '--disableFastRender'],
             cwd=BLOG_ROOT,
@@ -185,7 +192,15 @@ def stop_hugo_server():
     time.sleep(0.3)
     return True, "已停止 Hugo 预览服务"
 
-def pick_file_macos(prompt="选择文件", file_types='{"md", "ipynb", "pdf", "markdown"}', is_folder=False) -> str:
+def pick_file_dialog(prompt="选择文件", file_types='{"md", "ipynb", "pdf", "markdown"}', is_folder=False) -> str:
+    """调用系统级原生文件或目录选择框（macOS 访达 / Linux zenity 或 kdialog）"""
+    if IS_MAC:
+        return _pick_file_macos(prompt, file_types, is_folder)
+    if IS_LINUX:
+        return _pick_file_linux(prompt, file_types, is_folder)
+    return ""
+
+def _pick_file_macos(prompt="选择文件", file_types='{"md", "ipynb", "pdf", "markdown"}', is_folder=False) -> str:
     """调用 macOS 系统级原生文件或目录选择框"""
     try:
         if is_folder:
@@ -210,37 +225,297 @@ def pick_file_macos(prompt="选择文件", file_types='{"md", "ipynb", "pdf", "m
     except Exception:
         return ""
 
+def _pick_file_linux(prompt="选择文件", file_types='{"md", "ipynb", "pdf", "markdown"}', is_folder=False) -> str:
+    """调用 Linux 桌面环境原生选择框（优先 zenity，其次 KDE kdialog）"""
+    exts = [e.lstrip('*.') for e in re.findall(r'"([^"]+)"', file_types or '')]
+    try:
+        if shutil.which('zenity'):
+            cmd = ['zenity', '--file-selection', f'--title={prompt}']
+            if is_folder:
+                cmd.append('--directory')
+            else:
+                if exts:
+                    patterns = ' '.join(f'*.{e}' for e in exts)
+                    cmd.append(f'--file-filter=支持的格式 | {patterns}')
+                cmd.append('--file-filter=所有文件 | *')
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            return res.stdout.strip() if res.returncode == 0 else ''
+        if shutil.which('kdialog'):
+            if is_folder:
+                cmd = ['kdialog', '--title', prompt, '--getexistingdirectory', str(Path.home())]
+            else:
+                patterns = ' '.join(f'*.{e}' for e in exts) if exts else '*'
+                cmd = ['kdialog', '--title', prompt, '--getopenfilename', str(Path.home()),
+                       f'{patterns}|支持的文件']
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            return res.stdout.strip() if res.returncode == 0 else ''
+    except Exception:
+        return ''
+    return ''
+
 def open_local_path(target_path: str) -> tuple[bool, str]:
-    """在系统默认应用（如 Obsidian/VS Code/访达）中打开指定文件"""
+    """在系统默认应用（如 Obsidian/VS Code/文件管理器）中打开指定文件"""
     p = Path(target_path).expanduser()
     if not p.is_absolute():
         p = (BLOG_ROOT / target_path).resolve()
     if not p.exists():
         return False, f"找不到文件: {p}"
+    opener = 'open' if IS_MAC else ('xdg-open' if IS_LINUX else '')
+    if not opener or not shutil.which(opener):
+        return False, f"当前系统缺少 {opener or '文件打开工具'}，无法打开文件"
     try:
-        subprocess.run(['open', str(p)], check=True)
+        subprocess.run([opener, str(p)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True, f"已在系统默认应用中打开: {p.name}"
     except Exception as e:
         return False, f"打开失败: {e}"
 
-def get_image_info(img_path: Path):
-    """使用 macOS 内置的 sips 工具提取图片真实物理宽高与长宽比"""
+def open_url(url: str):
+    """在系统默认浏览器中打开链接（macOS open / Linux xdg-open 兜底）"""
     try:
-        res = subprocess.run(
-            ['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', str(img_path)],
-            capture_output=True,
-            text=True
-        )
-        w_match = re.search(r'pixelWidth:\s*(\d+)', res.stdout)
-        h_match = re.search(r'pixelHeight:\s*(\d+)', res.stdout)
-        if w_match and h_match:
-            width = int(w_match.group(1))
-            height = int(h_match.group(1))
-            ratio = round(width / height, 4) if height > 0 else 1.0
-            return width, height, ratio
+        if webbrowser.open(url):
+            return
     except Exception:
         pass
+    opener = 'open' if IS_MAC else ('xdg-open' if IS_LINUX else '')
+    if opener and shutil.which(opener):
+        try:
+            subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+
+def _read_image_size_python(img_path: Path):
+    """纯 Python 读取 PNG/JPEG/GIF/WebP 物理尺寸，无需任何外部依赖。"""
+    try:
+        with open(img_path, 'rb') as f:
+            head = f.read(32)
+            if len(head) < 10:
+                return None
+            if head.startswith(b'\x89PNG\r\n\x1a\n'):
+                f.seek(16)
+                raw = f.read(8)
+                if len(raw) == 8:
+                    return struct.unpack('>II', raw)
+            if head[:6] in (b'GIF87a', b'GIF89a'):
+                return struct.unpack('<HH', head[6:10])
+            if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+                chunk = head[12:16]
+                if chunk == b'VP8X':
+                    f.seek(24)
+                    b = f.read(6)
+                    if len(b) == 6:
+                        w = 1 + (b[0] | (b[1] << 8) | (b[2] << 16))
+                        h = 1 + (b[3] | (b[4] << 8) | (b[5] << 16))
+                        return w, h
+                elif chunk == b'VP8 ':
+                    f.seek(26)
+                    b = f.read(4)
+                    if len(b) == 4:
+                        return (struct.unpack('<H', b[0:2])[0] & 0x3FFF,
+                                struct.unpack('<H', b[2:4])[0] & 0x3FFF)
+                elif chunk == b'VP8L':
+                    f.seek(21)
+                    b = f.read(4)
+                    if len(b) == 4:
+                        val = struct.unpack('<I', b)[0]
+                        return ((val & 0x3FFF) + 1, ((val >> 14) & 0x3FFF) + 1)
+            if head[:2] == b'\xff\xd8':
+                f.seek(2)
+                while True:
+                    marker = f.read(2)
+                    if len(marker) < 2 or marker[0] != 0xFF:
+                        break
+                    m = marker[1]
+                    while m == 0xFF:
+                        m = f.read(1)[0]
+                    if m in (0x01, 0xD8, 0xD9) or 0xD0 <= m <= 0xD7:
+                        continue
+                    seg = f.read(2)
+                    if len(seg) < 2:
+                        break
+                    seg_len = struct.unpack('>H', seg)[0]
+                    if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+                        data = f.read(5)
+                        if len(data) == 5:
+                            h, w = struct.unpack('>HH', data[1:5])
+                            return w, h
+                        break
+                    f.seek(seg_len - 2, 1)
+    except Exception:
+        pass
+    return None
+
+def get_image_info(img_path: Path):
+    """提取图片真实物理宽高与长宽比：macOS sips → ImageMagick → 内置解析器。"""
+    width = height = None
+    if IS_MAC:
+        try:
+            res = subprocess.run(
+                ['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', str(img_path)],
+                capture_output=True,
+                text=True
+            )
+            w_match = re.search(r'pixelWidth:\s*(\d+)', res.stdout)
+            h_match = re.search(r'pixelHeight:\s*(\d+)', res.stdout)
+            if w_match and h_match:
+                width = int(w_match.group(1))
+                height = int(h_match.group(1))
+        except Exception:
+            pass
+
+    if width is None:
+        identify = shutil.which('identify')
+        if identify:
+            try:
+                res = subprocess.run([identify, '-format', '%w %h\n', str(img_path)],
+                                     capture_output=True, text=True, timeout=10)
+                first_line = next((l for l in res.stdout.splitlines() if l.strip()), '')
+                parts = first_line.split()
+                if len(parts) >= 2:
+                    width, height = int(parts[0]), int(parts[1])
+            except Exception:
+                pass
+
+    if width is None:
+        size = _read_image_size_python(img_path)
+        if size:
+            width, height = size
+
+    if width and height:
+        ratio = round(width / height, 4) if height > 0 else 1.0
+        return width, height, ratio
     return 1000, 1000, 1.0
+
+def convert_image_to_webp(src: Path, dest: Path) -> bool:
+    """将图片转码为 WebP：cwebp → ImageMagick magick/convert；已是 WebP 则直接复制。"""
+    try:
+        if src.suffix.lower() == '.webp':
+            shutil.copy2(src, dest)
+            return True
+
+        cwebp = shutil.which('cwebp')
+        if cwebp:
+            try:
+                res = subprocess.run([cwebp, '-q', '85', str(src), '-o', str(dest)],
+                                     capture_output=True, text=True)
+                if res.returncode == 0 and dest.exists():
+                    return True
+            except Exception:
+                pass
+
+        for tool in ('magick', 'convert'):
+            bin_path = shutil.which(tool)
+            if not bin_path:
+                continue
+            try:
+                res = subprocess.run([bin_path, str(src), '-quality', '85', str(dest)],
+                                     capture_output=True, text=True)
+                if res.returncode == 0 and dest.exists():
+                    return True
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return False
+
+def _xdg_user_dir(key: str, fallback_name: str) -> Path:
+    """获取 Linux XDG 用户目录（兼容中文等本地化目录），macOS/未配置时回退英文名。"""
+    home = Path.home()
+    if IS_LINUX:
+        xdg_bin = shutil.which('xdg-user-dir')
+        if xdg_bin:
+            try:
+                res = subprocess.run([xdg_bin, key], capture_output=True, text=True, timeout=1)
+                val = res.stdout.strip()
+                if res.returncode == 0 and val:
+                    p = Path(val).expanduser()
+                    if p.is_absolute():
+                        return p
+            except Exception:
+                pass
+
+        cfg = home / '.config' / 'user-dirs.dirs'
+        if cfg.exists():
+            try:
+                prefix = f'XDG_{key}_DIR='
+                for line in cfg.read_text(encoding='utf-8', errors='ignore').splitlines():
+                    line = line.strip()
+                    if line.startswith(prefix):
+                        raw = line[len(prefix):].strip().strip('"').replace('$HOME', str(home))
+                        p = Path(raw).expanduser()
+                        if p.is_absolute():
+                            return p
+            except Exception:
+                pass
+    return home / fallback_name
+
+def locate_file_by_name(fname: str) -> str:
+    """按文件名定位文件：macOS Spotlight / Linux fd、plocate / 常见目录有限扫描。"""
+    fname = (fname or '').strip()
+    if not fname:
+        return ''
+    desktop_dir = _xdg_user_dir('DESKTOP', 'Desktop')
+    downloads_dir = _xdg_user_dir('DOWNLOAD', 'Downloads')
+    documents_dir = _xdg_user_dir('DOCUMENTS', 'Documents')
+    search_dirs = []
+    for d in (BLOG_ROOT, desktop_dir, downloads_dir, documents_dir):
+        if d not in search_dirs:
+            search_dirs.append(d)
+
+    if IS_MAC and shutil.which('mdfind'):
+        try:
+            res = subprocess.run(['mdfind', '-name', fname], capture_output=True, text=True, timeout=1.5)
+            for line in res.stdout.splitlines():
+                path = line.strip()
+                if (path and Path(path).name == fname and 'Trash' not in path
+                        and not any(p.startswith('.') for p in Path(path).parts)):
+                    return path
+        except Exception:
+            pass
+
+    fd_bin = shutil.which('fd') or shutil.which('fdfind')
+    if fd_bin:
+        try:
+            cmd = [fd_bin, '--hidden', '--type', 'f', '--fixed-strings', '--max-results', '30', fname]
+            cmd.extend([str(d) for d in search_dirs if d.exists()])
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=2.5)
+            for line in res.stdout.splitlines():
+                path = line.strip()
+                if path and Path(path).name == fname:
+                    return path
+        except Exception:
+            pass
+
+    for loc in ('plocate', 'locate'):
+        if not shutil.which(loc):
+            continue
+        try:
+            res = subprocess.run([loc, '-b', '-l', '30', fname], capture_output=True, text=True, timeout=2.5)
+            for line in res.stdout.splitlines():
+                path = line.strip()
+                if path and Path(path).name == fname and Path(path).exists():
+                    return path
+        except Exception:
+            pass
+        break
+
+    deadline = time.time() + 2.0
+    for base in search_dirs:
+        if not base.exists():
+            continue
+        try:
+            for root, dirs, files in os.walk(base):
+                if time.time() > deadline:
+                    raise TimeoutError
+                depth = len(Path(root).relative_to(base).parts)
+                if depth >= 4:
+                    dirs[:] = []
+                dirs[:] = [d for d in dirs if not d.startswith('.') and d not in
+                           ('node_modules', 'Library', '.git', 'venv', 'site-packages', 'Trash')]
+                if fname in files:
+                    return str(Path(root) / fname)
+        except Exception:
+            continue
+    return ''
 
 def get_gallery_images():
     """解析 data/gallery.yaml 获取相册列表"""
@@ -379,35 +654,23 @@ def add_gallery_image(raw_path: str, category: str, caption: str, tags: list[str
     if category == 'photography':
         dest_dir = BLOG_ROOT / 'static' / 'images' / 'photography'
         num_str, prefix = get_next_number('photography', gallery_items)
-        rel_img_url = f"/images/photography/{prefix}.webp"
+        rel_dir = '/images/photography'
     elif category == 'daily':
         dest_dir = BLOG_ROOT / 'static' / 'images' / 'daily'
         num_str, prefix = get_next_number('daily', gallery_items)
-        rel_img_url = f"/images/daily/{prefix}.webp"
+        rel_dir = '/images/daily'
     else:
         category = 'anime'
         dest_dir = BLOG_ROOT / 'static' / 'images' / 'gallery'
         num_str, prefix = get_next_number('anime', gallery_items)
-        rel_img_url = f"/images/gallery/{prefix}.webp"
+        rel_dir = '/images/gallery'
 
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_file = dest_dir / f"{prefix}.webp"
-
-    cwebp = shutil.which('cwebp') or '/opt/homebrew/bin/cwebp'
-    converted = False
-    if src.suffix.lower() == '.webp':
+    if not convert_image_to_webp(src, dest_file):
+        dest_file = dest_dir / f"{prefix}{src.suffix.lower()}"
         shutil.copy2(src, dest_file)
-        converted = True
-    elif os.path.exists(cwebp):
-        try:
-            res = subprocess.run([cwebp, '-q', '85', str(src), '-o', str(dest_file)], capture_output=True, text=True)
-            if res.returncode == 0 and dest_file.exists():
-                converted = True
-        except Exception:
-            pass
-
-    if not converted:
-        shutil.copy2(src, dest_file)
+    rel_img_url = f"{rel_dir}/{dest_file.name}"
 
     tags_formatted = json.dumps(tags, ensure_ascii=False)
     caption_clean = caption.replace("'", "''")
@@ -610,13 +873,30 @@ def scan_recent_notes(vault_dir_str: str = ""):
     if vault_dir_str.strip():
         search_targets.append((Path(vault_dir_str).expanduser(), 2))
     home = Path.home()
-    search_targets.extend([
-        (home / 'Desktop' / 'Notes', 2),
+    desktop_dir = _xdg_user_dir('DESKTOP', 'Desktop')
+    documents_dir = _xdg_user_dir('DOCUMENTS', 'Documents')
+    downloads_dir = _xdg_user_dir('DOWNLOAD', 'Downloads')
+
+    candidate_targets = [
+        # 优先扫描笔记目录（Linux 中文系统会自动解析为 ~/文档/Notes）
+        (documents_dir / 'Notes', 2),
+        (documents_dir / 'Obsidian', 2),
+        (home / 'Documents' / 'Notes', 2),
         (home / 'Documents' / 'Obsidian', 2),
+        (home / 'Desktop' / 'Notes', 2),
         (BLOG_ROOT / 'content', 2),
-        (home / 'Desktop', 1),     # 桌面仅扫描第1级，避免卡顿
-        (home / 'Downloads', 1),   # 下载目录仅扫描第1级
-    ])
+        (desktop_dir, 1),          # 桌面仅扫描第1级，避免卡顿
+        (downloads_dir, 1),        # 下载目录仅扫描第1级
+        (home / 'Desktop', 1),
+        (home / 'Downloads', 1),
+    ]
+    seen_dirs = set()
+    for sdir, max_depth in candidate_targets:
+        key = str(sdir)
+        if key in seen_dirs:
+            continue
+        seen_dirs.add(key)
+        search_targets.append((sdir, max_depth))
     
     seen = set()
     found = []
@@ -3119,7 +3399,7 @@ HTML_PAGE = """<!DOCTYPE html>
       if (file.path) {
         document.getElementById(targetInputId).value = file.path;
         if (isResourcesTab && !document.getElementById('res-file-title').value.trim()) {
-          document.getElementById('res-file-title').value = file.name.replace(/\.[^.]+$/, '');
+          document.getElementById('res-file-title').value = file.name.replace(/\\.[^.]+$/, '');
         }
         showToast('已识别拖入文件: ' + file.name, 'success');
         return;
@@ -3132,7 +3412,7 @@ HTML_PAGE = """<!DOCTYPE html>
           if (data.found) {
             document.getElementById(targetInputId).value = data.found;
             if (isResourcesTab && !document.getElementById('res-file-title').value.trim()) {
-              document.getElementById('res-file-title').value = file.name.replace(/\.[^.]+$/, '');
+              document.getElementById('res-file-title').value = file.name.replace(/\\.[^.]+$/, '');
             }
             showToast('已定位文件路径: ' + data.found, 'success');
           } else {
@@ -3277,37 +3557,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
             query = urllib.parse.parse_qs(url.query)
             ftype = query.get('type', ['note'])[0]
             if ftype == 'image':
-                selected = pick_file_macos("选择相册图片文件", '{"png", "jpg", "jpeg", "webp", "gif"}')
+                selected = pick_file_dialog("选择相册图片文件", '{"png", "jpg", "jpeg", "webp", "gif"}')
             elif ftype == 'folder':
-                selected = pick_file_macos("选择文件夹", is_folder=True)
+                selected = pick_file_dialog("选择文件夹", is_folder=True)
             elif ftype == 'resource':
-                selected = pick_file_macos("选择上传到资料库的文件", file_types=None)
+                selected = pick_file_dialog("选择上传到资料库的文件", file_types=None)
             else:
-                selected = pick_file_macos("选择笔记、Notebook或PDF文件", '{"md", "ipynb", "pdf", "markdown"}')
+                selected = pick_file_dialog("选择笔记、Notebook或PDF文件", '{"md", "ipynb", "pdf", "markdown"}')
             self.send_json({'path': selected})
         elif url.path == '/api/find-file':
             query = urllib.parse.parse_qs(url.query)
             fname = query.get('name', [''])[0].strip()
-            found = ""
-            if fname:
-                try:
-                    res = subprocess.run(['mdfind', '-name', fname], capture_output=True, text=True, timeout=1.5)
-                    lines = [l.strip() for l in res.stdout.splitlines() if l.strip()]
-                    clean_lines = [l for l in lines if not any(p.startswith('.') for p in Path(l).parts) and 'Trash' not in l]
-                    if clean_lines:
-                        found = clean_lines[0]
-                except Exception:
-                    pass
-                if not found:
-                    home = Path.home()
-                    for sdir in [home / 'Desktop', home / 'Downloads', BLOG_ROOT]:
-                        if sdir.exists():
-                            for p in sdir.glob(fname):
-                                found = str(p.resolve())
-                                break
-                            if found:
-                                break
-            self.send_json({'found': found})
+            self.send_json({'found': locate_file_by_name(fname)})
         else:
             self.send_error(404, "Not Found")
 
@@ -3540,7 +3801,7 @@ def run_server():
     print(f"💡 浏览器已自动打开控制台，双击即可无缝管理与预览。")
     print(f"=======================================================\n")
     try:
-        webbrowser.open(url)
+        open_url(url)
     except Exception:
         pass
     try:

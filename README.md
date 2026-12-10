@@ -17,6 +17,8 @@
   - [0.1 环境与依赖说明（零外部 pip 依赖）](#01-环境与依赖说明零外部-pip-依赖)
   - [0.2 如何启动控制台与服务？（三种便捷方式）](#02-如何启动控制台与服务三种便捷方式)
   - [0.3 控制台六大核心功能模块一览](#03-控制台六大核心功能模块一览)
+  - [0.4 在 CachyOS / Arch Linux 上使用（与 macOS 功能对等）](#04-在-cachyos--arch-linux-上使用与-macos-功能对等)
+  - [0.5 双机协作流程（macOS ↔ CachyOS）](#05-双机协作流程macos--cachyos)
 - [1. 网站核心目录架构](#1-网站核心目录架构)
 - [2. 🎨 杂志风美学与前端排版设计规范](#2--杂志风美学与前端排版设计规范)
   - [2.1 气泡悬浮顶栏（Navbar Bubble）](#21-气泡悬浮顶栏navbar-bubble)
@@ -45,18 +47,21 @@
 
 ### 0.1 环境与依赖说明（零外部 pip 依赖）
 - **零外部 pip 依赖**：后台脚本全部基于 Python 3 标准库（`http.server`、`json`、`subprocess`、`shutil`、`pathlib`）开发，**不需要建立 Python 虚拟环境，不需要运行 `pip install` 安装任何第三方包**，绝对不会污染你的系统环境。
-- **图像与系统能力**：
-  - 调用 macOS 系统底层自带的图像引擎 **`sips`** 自动计算图片物理尺寸与长宽比（Ratio）；
-  - 调用系统级 **`AppleScript (osascript)`** 调起 macOS 原生访达文件选择框；
-  - 图片压缩优先调用 Homebrew 安装的 **`cwebp`**（若无则自动安全回退保持原图）；
-- **博客渲染引擎**：Hugo 位于系统全局（通过 Homebrew 安装在 `/opt/homebrew/bin/hugo`）。
+- **双平台原生能力（macOS / Linux）**：
+  - 图片尺寸与长宽比：macOS 使用 **`sips`**；Linux 使用 **ImageMagick `identify`**，两者都不可用时自动使用内置的纯 Python 解析器（支持 PNG/JPEG/GIF/WebP）；
+  - 文件选择框：macOS 使用 **`AppleScript (osascript)`** 调起访达；Linux 使用 **`zenity`** 或 KDE **`kdialog`**；
+  - 打开文件 / 打开链接：macOS 使用 **`open`**；Linux 使用 **`xdg-open`**；
+  - 文件定位：macOS 使用 **Spotlight (`mdfind`)**；Linux 使用 **`fd`** 或 `plocate`，再回退到常见目录扫描；
+  - 图片压缩优先调用 **`cwebp`**，缺失时回退 ImageMagick，最后才安全保持原图。
+- **博客渲染引擎**：Hugo Extended（macOS 通过 Homebrew 安装；CachyOS/Arch 通过 `pacman -S hugo` 安装）。
 
 ---
 
 ### 0.2 如何启动控制台与服务？（三种便捷方式）
 
-#### 方式一：macOS 桌面快捷启动（最推荐 ⭐️）
-在访达（Finder）中直接双击根目录下的 **`启动博客控制台.command`**，会自动启动后台服务并拉起默认浏览器访问控制台。
+#### 方式一：桌面快捷启动（最推荐 ⭐️）
+- **macOS**：在访达（Finder）中直接双击根目录下的 **`启动博客控制台.command`**，会自动启动后台服务并拉起默认浏览器访问控制台。
+- **CachyOS / Linux**：运行一次 `bash scripts/setup-cachyos.sh` 后，在应用菜单（开始菜单）搜索 **「有珠之夜 · 博客控制台」** 并点击即可；效果与 macOS 双击 `.command` 完全一致。
 
 #### 方式二：终端全能服务管理脚本（`start.sh`）
 根目录内置了功能完备的 `start.sh` 服务控制脚本：
@@ -80,7 +85,7 @@ python3 scripts/dashboard.py
 ### 0.3 控制台六大核心功能模块一览
 
 #### 1. ✍️ 一键发布文章 / 日记（支持 Markdown、Obsidian 笔记与 Jupyter Notebook）
-- **系统原生文件选择**：点击「📂 浏览电脑文件...」直接弹出 macOS 访达选择窗口，或按 `⌥ + ⌘ + C` 复制路径粘贴。
+- **系统原生文件选择**：点击「📂 浏览电脑文件...」直接弹出系统文件选择窗口（macOS 访达 / Linux zenity 或 kdialog），也可复制完整路径粘贴。
 - **格式全自动转码**：
   - 自动识别正文与 `attachments/` 中的图片，统一转码为高质量 `.webp` 格式并压缩；
   - 自动转换 Obsidian 双链语法（`![[图片]]`、`[[链接]]`）；
@@ -100,7 +105,7 @@ python3 scripts/dashboard.py
 - **📸 零门槛添加相片**：
   - 选取本地任意图片，选择分区（🎨 动漫插画 / 📷 摄影大片 / ☕ 生活日常）；
   - 填写作品标题、拍摄日期（自动读取文件元数据或手动填写）及标签；
-  - 点击「✨ 自动测量宽高、转码并加入相册」：后台通过 macOS `sips` 自动测量长宽比、转码为 WebP、递增全局编号，并安全写入 `data/gallery.yaml`。
+  - 点击「✨ 自动测量宽高、转码并加入相册」：后台自动测量长宽比（macOS `sips` / Linux ImageMagick 或内置解析器）、转码为 WebP、递增全局编号，并安全写入 `data/gallery.yaml`。
 - **图墙瀑布流维护**：一览相册所有作品缩略图与元信息，支持按分类筛选及一键移除。
 
 #### 4. 📂 知识资料库管理（Resources Library）
@@ -115,6 +120,86 @@ python3 scripts/dashboard.py
 - 页面顶部实时显示 Hugo 服务运行状态（端口 1314）。
 - 点击「▶️ 启动 Hugo」或「⏹️ 停止服务」即可在后台启停，无需打开多余终端窗口。
 - 点击「🌐 本地预览」快速跳转 `http://localhost:1314/`。
+
+---
+
+### 0.4 在 CachyOS / Arch Linux 上使用（与 macOS 功能对等）
+
+项目已完成 macOS / Linux 双平台适配：可视化管理台、相册转码、Obsidian 发布、Jupyter 解析、Git 一键部署、Hugo 实时预览，在 CachyOS 上全部可用。
+
+#### 步骤 1：克隆仓库
+```bash
+git clone https://github.com/find-xin/find-xin.github.io.git ~/youshu-night
+cd ~/youshu-night
+```
+
+#### 步骤 2：一键安装依赖
+```bash
+bash scripts/setup-cachyos.sh
+```
+脚本会通过 `pacman` 安装并按需校验：
+
+| 软件包 | 用途 |
+| --- | --- |
+| `hugo` | 渲染博客（官方仓库包即可；GitHub Actions 使用 Extended 0.166.0） |
+| `python` | 运行管理控制台 |
+| `git` | 版本管理与推送部署 |
+| `libwebp` | 提供 `cwebp` 图片转码 |
+| `imagemagick` | 图片尺寸测量与转码兜底 |
+| `lsof` | 检测 1314 / 2026 端口进程 |
+| `xdg-utils` | `xdg-open` 打开文件与浏览器 |
+| `xdg-user-dirs` | 自动识别 `~/文档`、`~/桌面`、`~/下载` 等本地化目录 |
+| `fd` | 拖拽文件时快速定位路径 |
+| `github-cli` | `gh` 完成 GitHub 登录与推送认证 |
+| `zenity` / `kdialog` | 原生文件选择框（已有则跳过） |
+
+同时会在应用菜单创建 **「有珠之夜 · 博客控制台」** 启动器。
+
+#### 步骤 3：首次配置 GitHub 认证
+```bash
+gh auth login          # 选择 GitHub.com → HTTPS → 浏览器登录
+gh auth setup-git      # 让 git push 复用 gh 的凭据
+```
+也可以改用 SSH：
+```bash
+git remote set-url origin git@github.com:find-xin/find-xin.github.io.git
+```
+
+#### 步骤 4：启动
+```bash
+./start.sh
+```
+或直接在应用菜单点击 **「有珠之夜 · 博客控制台」**。启动后：
+- 管理控制台：`http://localhost:2026`
+- Hugo 实时预览：`http://localhost:1314`
+
+> 💡 笔记放在 `~/文档/Notes`（中文 XDG 目录）时无需额外配置，控制台会自动识别；英文 `~/Documents/Notes`、`~/Desktop/Notes` 同样支持。
+
+#### 功能对照表
+
+| 功能 | macOS | CachyOS / Linux |
+| --- | --- | --- |
+| 文件选择 | 访达（osascript） | zenity 或 kdialog |
+| 图片尺寸 | `sips` | ImageMagick `identify` 或内置解析器 |
+| 图片转码 | `cwebp` | `cwebp` / ImageMagick |
+| 打开文件 | `open` | `xdg-open` |
+| 文件定位 | Spotlight `mdfind` | `fd` / `plocate` / 目录扫描 |
+| 桌面启动 | 双击 `.command` | 应用菜单 `.desktop` 启动器 |
+| 发布上线 | `git push` + GitHub Actions | 完全相同 |
+
+> 💡 本站样式使用纯 CSS 资源管线，不依赖 SCSS，CachyOS/Arch 官方仓库的 `hugo` 可直接使用。GitHub Actions 端固定使用 Hugo Extended 0.166.0 构建，两端渲染结果一致。
+
+---
+
+### 0.5 双机协作流程（macOS ↔ CachyOS）
+
+博客仓库本身通过 GitHub 同步，但**原始 Obsidian 笔记不在这个仓库里**。两台机器协作时建议：
+
+1. **动手前先拉取**：在控制台点击「拉取远程更新」（等价于 `git pull --rebase origin main`），避免基于旧版本修改。
+2. **发布后立即推送**：点击「🚀 提交并推送到 GitHub」，GitHub Actions 会自动构建上线。
+3. **不要在两台机器同时改同一篇文章**，否则会产生 Git 冲突。
+4. **同步 Obsidian 原稿**（可选）：用 Obsidian Sync、Syncthing 或私有 Git 仓库同步你的笔记库。控制台会自动识别 Linux 的 XDG 本地化目录（中文系统下 `~/文档/Notes`、`~/桌面`、`~/下载` 均可），也兼容英文 `~/Documents`、`~/Desktop`；把笔记放在 `~/文档/Notes/` 就能被「近期笔记」扫描到。直接点「浏览电脑文件」选择任意路径同样可以发布。
+5. 已发布到 `content/` 的文章、图片、相册数据都在仓库内，会随 `pull` 自动同步到另一台机器。
 
 ---
 
@@ -151,9 +236,10 @@ youshu-night/
 │   └── js/                      # 相册交互 (gallery.js)、主题切换、搜索等
 ├── scripts/                     # 本地自动化与控制台脚本
 │   ├── dashboard.py             # 博客桌面管理控制台后端
-│   └── publish_obsidian.py      # Obsidian / Jupyter Notebook / Markdown 一键转换发布脚本
+│   ├── publish_obsidian.py      # Obsidian / Jupyter Notebook / Markdown 一键转换发布脚本
+│   └── setup-cachyos.sh         # CachyOS/Arch 一键环境安装脚本（生成应用菜单启动器）
 ├── hugo.toml                    # 博客全局配置文件
-├── start.sh                     # 服务管理 Shell 脚本
+├── start.sh                     # 服务管理 Shell 脚本（macOS / Linux 通用）
 ├── 启动博客控制台.command         # macOS 桌面双击启动文件
 └── .github/workflows/pages.yml  # GitHub Actions 自动构建与部署脚本
 ```
@@ -347,10 +433,10 @@ Obsidian 习惯使用 `attachments/` 文件夹管理图片，博客通过 **Page
 #### 自动化发布脚本：
 ```bash
 # 发布为长篇博文（Post）
-python3 scripts/publish_obsidian.py "/Users/xin/Documents/Obsidian/我的笔记.md"
+python3 scripts/publish_obsidian.py "$HOME/Documents/Obsidian/我的笔记.md"
 
 # 发布为生活日记（Diary）
-python3 scripts/publish_obsidian.py "/Users/xin/Documents/Obsidian/今日随笔.md" --type diary
+python3 scripts/publish_obsidian.py "$HOME/Documents/Obsidian/今日随笔.md" --type diary
 
 # 自定义 Slug、分类与标签
 python3 scripts/publish_obsidian.py "/path/to/note.md" \

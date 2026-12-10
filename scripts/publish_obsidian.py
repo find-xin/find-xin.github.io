@@ -127,6 +127,22 @@ def convert_to_webp_if_possible(src_file: Path, dest_dir: Path, base_clean_name:
         except Exception:
             pass
 
+    # cwebp 不可用时，回退到 ImageMagick（Linux / CachyOS 常见）
+    for tool in ('magick', 'convert'):
+        magick_bin = shutil.which(tool)
+        if not magick_bin:
+            continue
+        try:
+            res = subprocess.run(
+                [magick_bin, str(src_file), '-quality', '85', str(dest_webp_path)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            if res.returncode == 0 and dest_webp_path.exists():
+                return dest_webp_name
+        except Exception:
+            pass
+
     # 转换失败或无 cwebp，回退为普通拷贝
     fallback_dest = dest_dir / base_clean_name
     shutil.copy2(src_file, fallback_dest)
