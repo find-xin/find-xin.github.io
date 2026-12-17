@@ -448,6 +448,38 @@ def _xdg_user_dir(key: str, fallback_name: str) -> Path:
                 pass
     return home / fallback_name
 
+def create_thumbnail(src: Path, dest: Path, max_width: int = 640) -> bool:
+    """生成相册网格专用 WebP 缩略图（保留比例），失败时返回 False。"""
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        cwebp = shutil.which('cwebp')
+        if cwebp:
+            try:
+                res = subprocess.run(
+                    [cwebp, '-quiet', '-q', '80', '-resize', str(max_width), '0', str(src), '-o', str(dest)],
+                    capture_output=True, text=True
+                )
+                if res.returncode == 0 and dest.exists():
+                    return True
+            except Exception:
+                pass
+        for tool in ('magick', 'convert'):
+            bin_path = shutil.which(tool)
+            if not bin_path:
+                continue
+            try:
+                res = subprocess.run(
+                    [bin_path, str(src), '-resize', f'{max_width}x>', '-quality', '80', str(dest)],
+                    capture_output=True, text=True
+                )
+                if res.returncode == 0 and dest.exists():
+                    return True
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return False
+
 def locate_file_by_name(fname: str) -> str:
     """按文件名定位文件：macOS Spotlight / Linux fd、plocate / 常见目录有限扫描。"""
     fname = (fname or '').strip()
@@ -672,9 +704,16 @@ def add_gallery_image(raw_path: str, category: str, caption: str, tags: list[str
         shutil.copy2(src, dest_file)
     rel_img_url = f"{rel_dir}/{dest_file.name}"
 
+    # 生成相册网格缩略图，避免列表页加载完整大图
+    thumb_file = dest_dir / 'thumbs' / f"{dest_file.stem}.webp"
+    thumb_line = ''
+    if create_thumbnail(dest_file, thumb_file, 640):
+        rel_thumb_url = f"{rel_dir}/thumbs/{thumb_file.name}"
+        thumb_line = f"\n    thumb: {rel_thumb_url}"
+
     tags_formatted = json.dumps(tags, ensure_ascii=False)
     caption_clean = caption.replace("'", "''")
-    yaml_block = f"""  - image: {rel_img_url}
+    yaml_block = f"""  - image: {rel_img_url}{thumb_line}
     ratio: {ratio:.4f}
     number: "{num_str}"
     category: "{category}"
@@ -722,6 +761,12 @@ def delete_gallery_image(image_url: str) -> tuple[bool, str]:
     if local_file.exists() and local_file.is_file():
         try:
             local_file.unlink()
+        except Exception:
+            pass
+    thumb_file = local_file.parent / 'thumbs' / f"{local_file.stem}.webp"
+    if thumb_file.exists() and thumb_file.is_file():
+        try:
+            thumb_file.unlink()
         except Exception:
             pass
     return True, "已成功从相册中移除"

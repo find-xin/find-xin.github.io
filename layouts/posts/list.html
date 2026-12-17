@@ -25,20 +25,21 @@
 
     <div class="posts-toolbar">
       <div class="posts-filter-tabs" role="tablist" aria-label="文章分类">
-        <button class="posts-filter-tab active" type="button" data-cat="all">✨ 全部</button>
+        <button class="posts-filter-tab active" type="button" role="tab" aria-selected="true" data-cat="all">✨ 全部</button>
         {{ range $allCats }}
-          <button class="posts-filter-tab" type="button" data-cat="{{ . }}">📁 {{ . }}</button>
+          <button class="posts-filter-tab" type="button" role="tab" aria-selected="false" data-cat="{{ . }}">📁 {{ . }}</button>
         {{ end }}
       </div>
     </div>
   </header>
 
   <div class="posts-grid" id="posts-grid-container">
-    {{ range .Pages.ByDate.Reverse }}
+    {{ range $index, $_ := .Pages.ByDate.Reverse }}
       {{ $post := . }}
       {{ $catString := delimit (.Params.categories | default slice) "," }}
       {{ $tagString := delimit (.Params.tags | default slice) "," }}
-      {{ $coverUrl := partial "image-url.html" (dict "context" . "src" .Params.cover) }}
+      {{ $coverMeta := partial "img-meta.html" (dict "page" . "src" .Params.cover) }}
+      {{ $coverUrl := $coverMeta.url }}
       <article class="posts-card" data-cats="{{ $catString }}" data-tags="{{ $tagString }}">
         {{ if $coverUrl }}
           <div class="posts-card-cover-wrap">
@@ -49,7 +50,7 @@
               {{ end }}
             </div>
             <a href="{{ .RelPermalink }}" tabindex="-1" aria-hidden="true">
-              <img src="{{ $coverUrl }}" alt="{{ .Title }}" loading="lazy">
+              <img src="{{ $coverUrl }}" alt="{{ .Title }}"{{ if gt $coverMeta.width 0 }} width="{{ $coverMeta.width }}" height="{{ $coverMeta.height }}"{{ end }} loading="{{ if lt $index 2 }}eager{{ else }}lazy{{ end }}" decoding="async"{{ if eq $index 0 }} fetchpriority="high"{{ end }}>
             </a>
           </div>
         {{ end }}
@@ -63,8 +64,9 @@
               {{ end }}
             {{ end }}
             <time class="posts-card-date" datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "2006-01-02" }}</time>
-            {{ if gt .WordCount 0 }}
-              <span class="posts-card-reading-stat">约 {{ .WordCount }} 字 · {{ .ReadingTime }} 分钟阅读</span>
+            {{ $charCount := .Plain | countrunes }}
+            {{ if gt $charCount 0 }}
+              <span class="posts-card-reading-stat">约 {{ $charCount }} 字 · {{ .ReadingTime }} 分钟阅读</span>
             {{ end }}
           </div>
 
@@ -99,20 +101,19 @@
 
     filterTabs.forEach(tab => {
       tab.addEventListener('click', () => {
-        filterTabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
+        filterTabs.forEach(t => {
+          const isActive = t === tab;
+          t.classList.toggle('active', isActive);
+          t.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
         const selectedCat = tab.dataset.cat;
 
         cards.forEach(card => {
           if (selectedCat === 'all') {
-            card.style.display = 'flex';
+            card.hidden = false;
           } else {
             const cats = (card.dataset.cats || '').split(',').map(c => c.trim());
-            if (cats.includes(selectedCat)) {
-              card.style.display = 'flex';
-            } else {
-              card.style.display = 'none';
-            }
+            card.hidden = !cats.includes(selectedCat);
           }
         });
       });

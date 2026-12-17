@@ -1,8 +1,16 @@
-<a class="nav-item{{ if .IsHome }} active{{ end }}" href="{{ site.Home.RelPermalink }}">首页</a>
-<a class="nav-item{{ if and (eq .Section "posts") (ne .Section "archive") }} active{{ end }}" href="{{ "posts/" | relURL }}">文章</a>
-<a class="nav-item{{ if eq .Section "diary" }} active{{ end }}" href="{{ "diary/" | relURL }}">日记</a>
-<a class="nav-item{{ if or (eq .Section "archive") (eq .Section "diary-archive") (eq .Section "categories") (eq .Section "tags") (eq .Section "diary_categories") }} active{{ end }}" href="{{ "archive/" | relURL }}">归档</a>
-<a class="nav-item{{ if eq .Section "gallery" }} active{{ end }}" href="{{ "gallery/" | relURL }}">相册</a>
-<a class="nav-item{{ if eq .Section "resources" }} active{{ end }}" href="{{ "resources/" | relURL }}">资料库</a>
-<a class="nav-item{{ if eq .Section "friends" }} active{{ end }}" href="{{ site.Params.friendsURL | relURL }}">友链</a>
-<a class="nav-item{{ if eq .Section "guestbook" }} active{{ end }}" href="{{ site.Params.guestbookURL | relURL }}">留言</a>
+{{- $isHome := .IsHome -}}
+{{- $isPosts := eq .Section "posts" -}}
+{{- $isDiary := eq .Section "diary" -}}
+{{- $isArchive := or (eq .Section "archive") (eq .Section "diary-archive") (eq .Section "categories") (eq .Section "tags") (eq .Section "diary_categories") -}}
+{{- $isGallery := eq .Section "gallery" -}}
+{{- $isResources := eq .Section "resources" -}}
+{{- $isFriends := eq .Section "friends" -}}
+{{- $isGuestbook := eq .Section "guestbook" -}}
+<a class="nav-item{{ if $isHome }} active{{ end }}" href="{{ site.Home.RelPermalink }}"{{ if $isHome }} aria-current="page"{{ end }}>首页</a>
+<a class="nav-item{{ if $isPosts }} active{{ end }}" href="{{ "posts/" | relURL }}"{{ if $isPosts }} aria-current="page"{{ end }}>文章</a>
+<a class="nav-item{{ if $isDiary }} active{{ end }}" href="{{ "diary/" | relURL }}"{{ if $isDiary }} aria-current="page"{{ end }}>日记</a>
+<a class="nav-item{{ if $isArchive }} active{{ end }}" href="{{ "archive/" | relURL }}"{{ if $isArchive }} aria-current="page"{{ end }}>归档</a>
+<a class="nav-item{{ if $isGallery }} active{{ end }}" href="{{ "gallery/" | relURL }}"{{ if $isGallery }} aria-current="page"{{ end }}>相册</a>
+<a class="nav-item{{ if $isResources }} active{{ end }}" href="{{ "resources/" | relURL }}"{{ if $isResources }} aria-current="page"{{ end }}>资料库</a>
+<a class="nav-item{{ if $isFriends }} active{{ end }}" href="{{ site.Params.friendsURL | relURL }}"{{ if $isFriends }} aria-current="page"{{ end }}>友链</a>
+<a class="nav-item{{ if $isGuestbook }} active{{ end }}" href="{{ site.Params.guestbookURL | relURL }}"{{ if $isGuestbook }} aria-current="page"{{ end }}>留言</a>

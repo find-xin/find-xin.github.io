@@ -15,9 +15,9 @@
 
   <div class="friends-grid">
     {{ range hugo.Data.friends.friends }}
-    <a class="friend-card" href="{{ .link }}" target="_blank" rel="noopener">
+    <a class="friend-card" href="{{ .link }}" target="_blank" rel="noopener noreferrer">
       <div class="friend-avatar-wrap">
-        <img class="friend-avatar" src="{{ .avatar | relURL }}" alt="{{ .name }}" loading="lazy">
+        <img class="friend-avatar" src="{{ .avatar | relURL }}" alt="{{ .name }}" width="48" height="48" loading="lazy" decoding="async">
       </div>
       <div class="friend-info">
         <div class="friend-top">

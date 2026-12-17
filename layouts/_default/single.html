@@ -10,7 +10,8 @@
   </details>
   {{ end }}
   <header class="post-header">
-    {{ $coverUrl := partial "image-url.html" (dict "context" . "src" .Params.cover) }}
+    {{ $coverMeta := partial "img-meta.html" (dict "page" . "src" .Params.cover) }}
+    {{ $coverUrl := $coverMeta.url }}
     {{ $coverBase := path.Base (.Params.cover | default "") }}
     {{ $inContent := false }}
     {{ if $coverBase }}
@@ -18,8 +19,9 @@
         {{ $inContent = true }}
       {{ end }}
     {{ end }}
-    {{ if and $coverUrl (not .Params.hideCover) (not $inContent) }}<figure class="post-cover"><img src="{{ $coverUrl }}" alt="{{ $.Title }}配图" fetchpriority="high"></figure>{{ end }}
-    <div class="post-meta">{{ range first 1 (.GetTerms "categories") }}<span class="post-category"><a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a></span>{{ end }}<time class="post-date" datetime="{{ .Date.Format "2006-01-02T15:04:05Z07:00" }}">{{ .Date.Format "2006-01-02 15:04" }}</time><span class="post-author">{{ site.Params.author }}</span>{{ if gt .WordCount 0 }}<span class="post-reading-stat">约 {{ .WordCount }} 字 · {{ .ReadingTime }} 分钟阅读</span>{{ end }}</div>
+    {{ if and $coverUrl (not .Params.hideCover) (not $inContent) }}<figure class="post-cover"><img src="{{ $coverUrl }}" alt="{{ $.Title }}配图"{{ if gt $coverMeta.width 0 }} width="{{ $coverMeta.width }}" height="{{ $coverMeta.height }}"{{ end }} fetchpriority="high" decoding="async"></figure>{{ end }}
+    {{ $charCount := .Plain | countrunes }}
+    <div class="post-meta">{{ range first 1 (.GetTerms "categories") }}<span class="post-category"><a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a></span>{{ end }}<time class="post-date" datetime="{{ .Date.Format "2006-01-02T15:04:05Z07:00" }}">{{ .Date.Format "2006-01-02 15:04" }}</time><span class="post-author">{{ site.Params.author }}</span>{{ if gt $charCount 0 }}<span class="post-reading-stat">约 {{ $charCount }} 字 · {{ .ReadingTime }} 分钟阅读</span>{{ end }}</div>
     <h1 class="post-title">{{ .Title }}</h1>
     {{ with .GetTerms "tags" }}<div class="post-tags">{{ range . }}<a class="tag" href="{{ .RelPermalink }}">#{{ .LinkTitle }}</a>{{ end }}</div>{{ end }}
   </header>
@@ -52,7 +54,7 @@
   </div>
   <div class="post-signature-card">
     <div class="signature-avatar-wrap">
-      <img class="signature-avatar" src="{{ site.Params.avatar | relURL }}" alt="{{ site.Params.author }}" width="56" height="56">
+      <img class="signature-avatar" src="{{ site.Params.avatar | relURL }}" alt="{{ site.Params.author }}" width="56" height="56" loading="lazy" decoding="async">
     </div>
     <div class="signature-content">
       <div class="signature-author-row">
@@ -72,9 +74,9 @@
     <h3 class="related-posts-title"><span>✦</span> 延伸阅读 · 相关推荐</h3>
     <div class="related-posts-grid">
       {{ range . }}
-      {{ $rCover := partial "image-url.html" (dict "context" . "src" .Params.cover) }}
+      {{ $rCover := partial "img-meta.html" (dict "page" . "src" .Params.cover) }}
       <a class="related-card" href="{{ .RelPermalink }}">
-        {{ with $rCover }}
+        {{ with $rCover.url }}
         <div class="related-card-cover-wrap"><img class="related-card-cover" src="{{ . }}" alt="" loading="lazy" decoding="async"></div>
         {{ end }}
         <div class="related-card-body">
@@ -87,6 +89,7 @@
     </div>
   </section>
   {{ end }}
+  {{ if or .PrevInSection .NextInSection }}
   <nav class="post-navigation" aria-label="相邻文章">
     {{ with .PrevInSection }}
       <a class="post-nav prev" href="{{ .RelPermalink }}">
@@ -105,6 +108,7 @@
       <div class="post-nav-placeholder"></div>
     {{ end }}
   </nav>
+  {{ end }}
   {{ partial "comments.html" . }}
 </article>
 {{ if $hasToc }}

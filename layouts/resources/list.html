@@ -31,32 +31,32 @@
     <div class="resources-toolbar">
       <div class="resources-search-wrap">
         <svg class="resources-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-        <input type="search" id="resource-search-input" class="resources-search-input" placeholder="输入关键词检索资料名称、格式、描述或标签..." autocomplete="off" spellcheck="false">
+        <input type="search" id="resource-search-input" class="resources-search-input" aria-label="检索资料" placeholder="输入关键词检索资料名称、格式、描述或标签..." autocomplete="off" spellcheck="false">
       </div>
 
       <div class="resources-filter-pills" id="resources-filter-pills" role="tablist" aria-label="资源分类">
-        <button type="button" class="res-filter-pill is-active" data-cat="all">
+        <button type="button" role="tab" aria-selected="true" class="res-filter-pill is-active" data-cat="all">
           <span>✨ 全部</span>
           <span class="pill-count">{{ len $resources }}</span>
         </button>
-        <button type="button" class="res-filter-pill" data-cat="docs">
+        <button type="button" role="tab" aria-selected="false" class="res-filter-pill" data-cat="docs">
           <span>📕 文档资料</span>
           <span class="pill-count">{{ $docsCount }}</span>
         </button>
-        <button type="button" class="res-filter-pill" data-cat="archives">
+        <button type="button" role="tab" aria-selected="false" class="res-filter-pill" data-cat="archives">
           <span>🗜️ 压缩合集</span>
           <span class="pill-count">{{ $archivesCount }}</span>
         </button>
-        <button type="button" class="res-filter-pill" data-cat="code">
+        <button type="button" role="tab" aria-selected="false" class="res-filter-pill" data-cat="code">
           <span>💻 源码项目</span>
           <span class="pill-count">{{ $codeCount }}</span>
         </button>
-        <button type="button" class="res-filter-pill" data-cat="tools">
+        <button type="button" role="tab" aria-selected="false" class="res-filter-pill" data-cat="tools">
           <span>🛠️ 实用工具</span>
           <span class="pill-count">{{ $toolsCount }}</span>
         </button>
         {{ if gt $assetsCount 0 }}
-        <button type="button" class="res-filter-pill" data-cat="assets">
+        <button type="button" role="tab" aria-selected="false" class="res-filter-pill" data-cat="assets">
           <span>🎨 素材资源</span>
           <span class="pill-count">{{ $assetsCount }}</span>
         </button>
@@ -102,7 +102,7 @@
         {{ with .tags }}
           <div class="res-tags">
             {{ range . }}
-              <span class="res-tag-chip" onclick="searchTag('{{ . }}')">#{{ . }}</span>
+              <button type="button" class="res-tag-chip" data-action="search-tag" data-tag="{{ . }}">#{{ . }}</button>
             {{ end }}
           </div>
         {{ end }}
@@ -111,11 +111,11 @@
           <time class="res-date" datetime="{{ .date }}">{{ .date }}</time>
           <div class="res-actions">
             {{ if $isPdf }}
-              <button type="button" class="res-action-btn" onclick="openPdfModal('{{ .url | relURL }}', '{{ .title }}')" title="在线直接预览阅读">
+              <button type="button" class="res-action-btn" data-action="preview-pdf" data-url="{{ .url | relURL }}" data-title="{{ .title }}" title="在线直接预览阅读">
                 👀 预览
               </button>
             {{ end }}
-            <button type="button" class="res-action-btn" onclick="copyResLink('{{ .url | absURL }}')" title="复制下载直链">
+            <button type="button" class="res-action-btn" data-action="copy-link" data-url="{{ .url | absURL }}" title="复制下载直链">
               🔗 链接
             </button>
             <a href="{{ .url | relURL }}" download="{{ .filename }}" class="res-action-btn res-action-btn--primary" title="点击直接下载文件">
@@ -127,15 +127,21 @@
     {{ end }}
   </div>
 
-  <div class="resources-empty" id="resources-empty" style="display: none;">
-    <div class="resources-empty-icon">🔍</div>
-    <h3>未找到相关的资料内容</h3>
-    <p>尝试更换关键词、检查拼写，或切换顶部分类看看～</p>
+  <div class="resources-empty" id="resources-empty" style="display: {{ if eq (len $resources) 0 }}block{{ else }}none{{ end }};">
+    {{ if eq (len $resources) 0 }}
+      <div class="resources-empty-icon">📚</div>
+      <h3>资料库正在整理中</h3>
+      <p>还没有上传资料，后续会陆续补充，敬请期待～</p>
+    {{ else }}
+      <div class="resources-empty-icon">🔍</div>
+      <h3>未找到相关的资料内容</h3>
+      <p>尝试更换关键词、检查拼写，或切换顶部分类看看～</p>
+    {{ end }}
   </div>
 </section>
 
 <!-- PDF 模态预览窗口 -->
-<div class="pdf-modal-backdrop" id="pdf-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
+<div class="pdf-modal-backdrop" id="pdf-modal" style="display: none;" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="pdf-modal-title">
   <div class="pdf-modal-container">
     <div class="pdf-modal-header">
       <div class="pdf-modal-title-wrap">
@@ -149,13 +155,13 @@
         <a id="pdf-modal-download-btn" href="#" download class="pdf-modal-btn pdf-modal-btn--primary" target="_blank" rel="noopener noreferrer">
           ⬇️ 下载文件
         </a>
-        <button type="button" class="pdf-modal-btn" onclick="closePdfModal()" aria-label="关闭预览">
+        <button type="button" class="pdf-modal-btn" id="pdf-modal-close-btn" aria-label="关闭预览">
           ✕ 关闭
         </button>
       </div>
     </div>
     <div class="pdf-modal-body">
-      <iframe id="pdf-modal-iframe" src="" title="PDF 预览" class="pdf-modal-frame"></iframe>
+      <iframe id="pdf-modal-iframe" title="PDF 预览" class="pdf-modal-frame"></iframe>
     </div>
   </div>
 </div>
@@ -167,12 +173,13 @@
   const grid = document.getElementById('resources-grid');
   const emptyState = document.getElementById('resources-empty');
   const totalCountEl = document.getElementById('res-total-count');
-  const cards = Array.from(grid.querySelectorAll('.resource-card'));
+  const cards = grid ? Array.from(grid.querySelectorAll('.resource-card')) : [];
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let activeCat = 'all';
 
   function filterCards() {
-    const q = (searchInput.value || '').trim().toLowerCase();
+    const q = searchInput ? (searchInput.value || '').trim().toLowerCase() : '';
     let visibleCount = 0;
 
     cards.forEach(card => {
@@ -184,13 +191,9 @@
 
       const matchCat = (activeCat === 'all' || cat === activeCat);
       const matchQuery = !q || title.includes(q) || desc.includes(q) || tags.includes(q) || fmt.includes(q);
-
-      if (matchCat && matchQuery) {
-        card.style.display = '';
-        visibleCount++;
-      } else {
-        card.style.display = 'none';
-      }
+      const match = matchCat && matchQuery;
+      card.hidden = !match;
+      if (match) visibleCount++;
     });
 
     if (totalCountEl) totalCountEl.textContent = visibleCount;
@@ -198,29 +201,28 @@
   }
 
   if (searchInput) {
-    searchInput.addEventListener('input', filterCards);
+    let searchTimer = null;
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(filterCards, 80);
+    });
   }
 
   if (filterPills) {
     filterPills.querySelectorAll('.res-filter-pill').forEach(btn => {
       btn.addEventListener('click', () => {
-        filterPills.querySelectorAll('.res-filter-pill').forEach(b => b.classList.remove('is-active'));
-        btn.classList.add('is-active');
+        filterPills.querySelectorAll('.res-filter-pill').forEach(b => {
+          const isActive = b === btn;
+          b.classList.toggle('is-active', isActive);
+          b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
         activeCat = btn.dataset.cat || 'all';
         filterCards();
       });
     });
   }
 
-  window.searchTag = function(tag) {
-    if (searchInput) {
-      searchInput.value = tag;
-      filterCards();
-      searchInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  };
-
-  window.copyResLink = function(url) {
+  function copyResLink(url) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(url).then(() => {
         showResourceToast('已复制下载直链到剪贴板！');
@@ -230,35 +232,61 @@
     } else {
       prompt('请手动复制链接：', url);
     }
-  };
+  }
 
   const modal = document.getElementById('pdf-modal');
   const modalIframe = document.getElementById('pdf-modal-iframe');
   const modalTitle = document.getElementById('pdf-modal-title');
   const modalDownload = document.getElementById('pdf-modal-download-btn');
   const modalExternal = document.getElementById('pdf-modal-external-btn');
+  const modalCloseBtn = document.getElementById('pdf-modal-close-btn');
+  let lastFocusedPdfTrigger = null;
 
-  window.openPdfModal = function(url, title) {
+  function openPdfModal(url, title) {
     if (!modal) return;
+    lastFocusedPdfTrigger = document.activeElement;
     modalTitle.textContent = title || 'PDF 文档预览';
     modalIframe.src = url + '#toolbar=1';
     modalDownload.href = url;
     modalDownload.download = title || 'document.pdf';
     if (modalExternal) modalExternal.href = url;
     modal.style.display = 'flex';
+    modal.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
-  };
+    if (modalCloseBtn) modalCloseBtn.focus();
+  }
 
-  window.closePdfModal = function() {
+  function closePdfModal() {
     if (!modal) return;
     modal.style.display = 'none';
-    modalIframe.src = '';
+    modal.setAttribute('aria-hidden', 'true');
+    modalIframe.src = 'about:blank';
     document.body.style.overflow = '';
-  };
+    if (lastFocusedPdfTrigger && typeof lastFocusedPdfTrigger.focus === 'function') {
+      lastFocusedPdfTrigger.focus();
+    }
+    lastFocusedPdfTrigger = null;
+  }
 
+  if (modalCloseBtn) modalCloseBtn.addEventListener('click', closePdfModal);
   if (modal) {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) closePdfModal();
+    });
+    modal.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const focusables = Array.from(modal.querySelectorAll('a[href], button:not([disabled]), iframe'))
+        .filter(el => el.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     });
   }
 
@@ -268,18 +296,42 @@
     }
   });
 
+  if (grid) {
+    grid.addEventListener('click', (e) => {
+      const actionEl = e.target.closest('[data-action]');
+      if (!actionEl) return;
+      const action = actionEl.dataset.action;
+      if (action === 'search-tag') {
+        if (searchInput) {
+          searchInput.value = actionEl.dataset.tag || '';
+          filterCards();
+          searchInput.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+          searchInput.focus({ preventScroll: true });
+        }
+      } else if (action === 'preview-pdf') {
+        openPdfModal(actionEl.dataset.url, actionEl.dataset.title);
+      } else if (action === 'copy-link') {
+        copyResLink(actionEl.dataset.url);
+      }
+    });
+  }
+
   function showResourceToast(msg) {
     let t = document.getElementById('res-toast');
     if (!t) {
       t = document.createElement('div');
       t.id = 'res-toast';
       t.className = 'res-toast';
+      t.setAttribute('role', 'status');
       document.body.appendChild(t);
     }
     t.textContent = msg;
     t.classList.add('show');
     setTimeout(() => t.classList.remove('show'), 2400);
   }
+
+  // 初始化：同步空状态与数量（资料库为空时也能正确显示空状态）
+  filterCards();
 })();
 </script>
 {{ end }}

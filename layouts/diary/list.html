@@ -25,20 +25,21 @@
 
     <div class="diary-toolbar">
       <div class="diary-filter-tabs" role="tablist" aria-label="日记分类">
-        <button class="diary-filter-tab active" type="button" data-tag="all">✨ 全部</button>
+        <button class="diary-filter-tab active" type="button" role="tab" aria-selected="true" data-tag="all">✨ 全部</button>
         {{ range $allTags }}
-          <button class="diary-filter-tab" type="button" data-tag="{{ . }}">#{{ . }}</button>
+          <button class="diary-filter-tab" type="button" role="tab" aria-selected="false" data-tag="{{ . }}">#{{ . }}</button>
         {{ end }}
       </div>
     </div>
   </header>
 
   <div class="diary-waterfall-wrapper" id="diary-waterfall-wrapper">
-    {{ range .Pages.ByDate.Reverse }}
+    {{ range $index, $_ := .Pages.ByDate.Reverse }}
       {{ $postID := .File.UniqueID | default .RelPermalink }}
       {{ $tagString := delimit (.Params.tags | default slice) "," }}
       <article class="diary-card" data-tags="{{ $tagString }}" data-id="{{ $postID }}">
-        {{ $coverUrl := partial "image-url.html" (dict "context" . "src" .Params.cover) }}
+        {{ $coverMeta := partial "img-meta.html" (dict "page" . "src" .Params.cover) }}
+        {{ $coverUrl := $coverMeta.url }}
         {{ if $coverUrl }}
           <div class="diary-card-cover">
             <div class="diary-badges-row">
@@ -48,7 +49,7 @@
               {{ with .Params.photos }}<span class="diary-badge diary-badge-photos">📷 {{ len . }}</span>{{ end }}
             </div>
             <a href="{{ .RelPermalink }}" tabindex="-1" aria-hidden="true">
-              <img src="{{ $coverUrl }}" alt="{{ .Title }}" loading="lazy" {{ with .Params.coverRatio }}style="aspect-ratio: {{ . | safeCSS }};"{{ end }}>
+              <img src="{{ $coverUrl }}" alt="{{ .Title }}"{{ if gt $coverMeta.width 0 }} width="{{ $coverMeta.width }}" height="{{ $coverMeta.height }}"{{ end }} loading="{{ if lt $index 2 }}eager{{ else }}lazy{{ end }}" decoding="async"{{ if eq $index 0 }} fetchpriority="high"{{ end }}{{ with .Params.coverRatio }} style="aspect-ratio: {{ . | safeCSS }};"{{ end }}>
             </a>
           </div>
         {{ else }}

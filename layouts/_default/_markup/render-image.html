@@ -1,0 +1,19 @@
+{{- /* 文章/日记正文图片：懒加载、异步解码，Page Bundle 图片附带真实宽高以避免布局偏移 */ -}}
+{{- $dest := .Destination -}}
+{{- $width := 0 -}}
+{{- $height := 0 -}}
+{{- $isCover := and .Page .Page.Params.cover (eq (path.Base $dest) (path.Base .Page.Params.cover)) -}}
+{{- if and .Page (not (or (hasPrefix $dest "http://") (hasPrefix $dest "https://"))) -}}
+  {{- $res := .Page.Resources.GetMatch $dest -}}
+  {{- if not $res -}}
+    {{- $res = .Page.Resources.GetMatch (printf "*%s*" (path.Base $dest)) -}}
+  {{- end -}}
+  {{- with $res -}}
+    {{- if eq .MediaType.MainType "image" -}}
+      {{- $width = .Width -}}
+      {{- $height = .Height -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+<img src="{{ $dest }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if gt $width 0 }} width="{{ $width }}" height="{{ $height }}"{{ end }} loading="{{ if $isCover }}eager{{ else }}lazy{{ end }}" decoding="async"{{ if $isCover }} fetchpriority="high"{{ end }}>
+{{- /* 去掉模板换行产生的尾随空白 */ -}}

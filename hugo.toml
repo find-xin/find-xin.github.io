@@ -5,6 +5,7 @@ title = 'find-xin 的博客'
 [params]
   description = '记录日常开发、项目实践与偶尔的型月时刻。'
   heroImage = '/images/gallery/collection-31.webp'
+  heroImageSrcset = '/images/hero/collection-31-800.webp 800w, /images/hero/collection-31-1600.webp 1600w, /images/gallery/collection-31.webp 3456w'
   heroTitle = 'find-xin 的博客'
   heroSubtitle = '记录日常开发、项目实践与偶尔的型月时刻。'
   diaryURL = '/diary/'

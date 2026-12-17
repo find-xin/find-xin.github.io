@@ -11,23 +11,44 @@
     <div class="giscus-frame-wrap" id="giscus-frame-container">
       <script>
         (function() {
-          const isDark = document.documentElement.dataset.theme === 'dark' || document.documentElement.classList.contains('dark-mode');
-          const s = document.createElement('script');
-          s.src = 'https://giscus.app/client.js';
-          s.dataset.repo = '{{ site.Params.giscus.repo }}';
-          s.dataset.repoId = '{{ site.Params.giscus.repoId }}';
-          s.dataset.category = '{{ site.Params.giscus.category | default "Announcements" }}';
-          s.dataset.categoryId = '{{ site.Params.giscus.categoryId }}';
-          s.dataset.mapping = '{{ site.Params.giscus.mapping | default "pathname" }}';
-          s.dataset.strict = '0';
-          s.dataset.reactionsEnabled = '{{ site.Params.giscus.reactionsEnabled | default "1" }}';
-          s.dataset.emitMetadata = '0';
-          s.dataset.inputPosition = 'top';
-          s.dataset.theme = isDark ? 'noborder_gray' : 'light';
-          s.dataset.lang = 'zh-CN';
-          s.crossOrigin = 'anonymous';
-          s.async = true;
-          document.getElementById('giscus-frame-container').appendChild(s);
+          const container = document.getElementById('giscus-frame-container');
+          if (!container || container.dataset.giscusLoaded) return;
+
+          const loadGiscus = () => {
+            if (container.dataset.giscusLoaded) return;
+            container.dataset.giscusLoaded = '1';
+            const isDark = document.documentElement.dataset.theme === 'dark' || document.documentElement.classList.contains('dark-mode');
+            const s = document.createElement('script');
+            s.src = 'https://giscus.app/client.js';
+            s.dataset.repo = '{{ site.Params.giscus.repo }}';
+            s.dataset.repoId = '{{ site.Params.giscus.repoId }}';
+            s.dataset.category = '{{ site.Params.giscus.category | default "Announcements" }}';
+            s.dataset.categoryId = '{{ site.Params.giscus.categoryId }}';
+            s.dataset.mapping = '{{ site.Params.giscus.mapping | default "pathname" }}';
+            s.dataset.strict = '0';
+            s.dataset.reactionsEnabled = '{{ site.Params.giscus.reactionsEnabled | default "1" }}';
+            s.dataset.emitMetadata = '0';
+            s.dataset.inputPosition = 'top';
+            s.dataset.theme = isDark ? 'noborder_gray' : 'light';
+            s.dataset.lang = 'zh-CN';
+            s.dataset.loading = 'lazy';
+            s.crossOrigin = 'anonymous';
+            s.async = true;
+            container.appendChild(s);
+          };
+
+          // 评论位于长文底部时延迟加载，进入视口前 400px 再请求 Giscus
+          if ('IntersectionObserver' in window) {
+            const io = new IntersectionObserver((entries, observer) => {
+              if (entries.some(entry => entry.isIntersecting)) {
+                observer.disconnect();
+                loadGiscus();
+              }
+            }, { rootMargin: '400px 0px' });
+            io.observe(container);
+          } else {
+            loadGiscus();
+          }
         })();
       </script>
     </div>

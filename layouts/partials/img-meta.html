@@ -1,0 +1,23 @@
+{{- /*
+  获取图片 URL 以及内嵌尺寸（Page Bundle 图片资源可用时返回真实宽高）。
+  入参：dict "page" <Page> "src" <图片路径>
+  返回：dict "url" "width" "height"
+*/ -}}
+{{- $page := .page -}}
+{{- $src := .src -}}
+{{- $url := partial "image-url.html" (dict "context" $page "src" $src) -}}
+{{- $width := 0 -}}
+{{- $height := 0 -}}
+{{- if and $src $page (not (or (hasPrefix $src "http://") (hasPrefix $src "https://") (hasPrefix $src "/"))) -}}
+  {{- $res := $page.Resources.GetMatch $src -}}
+  {{- if not $res -}}
+    {{- $res = $page.Resources.GetMatch (printf "*%s*" $src) -}}
+  {{- end -}}
+  {{- with $res -}}
+    {{- if eq .MediaType.MainType "image" -}}
+      {{- $width = .Width -}}
+      {{- $height = .Height -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return (dict "url" $url "width" $width "height" $height) -}}

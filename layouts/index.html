@@ -7,7 +7,7 @@
 <section class="author-card-section" aria-label="作者">
   <div class="author-card-container">
     <div class="author-card author-card--large author-card--full-image">
-      <img class="author-card-art" src="{{ site.Params.heroImage | relURL }}" alt="星空与蓝色花海中的两位少女" width="3456" height="2160" fetchpriority="high">
+      <img class="author-card-art" src="{{ site.Params.heroImage | relURL }}"{{ with site.Params.heroImageSrcset }} {{ printf `srcset="%s" sizes="(max-width: 580px) calc(100vw - 40px), (max-width: 1400px) calc(100vw - 64px), 1336px"` . | safeHTMLAttr }}{{ end }} alt="星空与蓝色花海中的两位少女" width="3456" height="2160" fetchpriority="high">
       <div class="hero-vignette" aria-hidden="true"></div>
       <div class="hero-stars" aria-hidden="true">
         <span class="star s1"></span>
@@ -24,7 +24,7 @@
       <div class="author-card-profile">
         <div class="author-badge-tag">✦ TYPE-MOON ADDICT</div>
         <div class="author-avatar">
-          <img src="{{ site.Params.avatar | relURL }}" alt="{{ site.Params.author }} 的头像" width="120" height="120">
+          <img src="{{ site.Params.avatar | relURL }}" alt="{{ site.Params.author }} 的头像" width="120" height="120" decoding="async">
         </div>
         <div class="author-info">
           <h1 class="author-name">{{ site.Params.author }}</h1>
@@ -81,11 +81,12 @@
     {{ range first 3 $diaries }}
       <article class="home-diary-card">
         <a class="home-diary-card-link" href="{{ .RelPermalink }}">
-          {{ $coverUrl := partial "image-url.html" (dict "context" . "src" .Params.cover) }}
+          {{ $coverMeta := partial "img-meta.html" (dict "page" . "src" .Params.cover) }}
+          {{ $coverUrl := $coverMeta.url }}
           {{ if $coverUrl }}
             <div class="home-diary-cover-wrap">
-              <img src="{{ $coverUrl }}" alt="{{ $.Title }}" loading="lazy">
-              <div class="diary-badges-row">
+              <img src="{{ $coverUrl }}" alt="{{ .Title }}"{{ if gt $coverMeta.width 0 }} width="{{ $coverMeta.width }}" height="{{ $coverMeta.height }}"{{ end }} loading="lazy" decoding="async">
+              <div class="home-diary-badges-row">
                 {{ range (.GetTerms "diary_categories") }}<span class="diary-badge diary-badge-cat">{{ .LinkTitle }}</span>{{ end }}
                 {{ with .Params.mood }}<span class="diary-badge diary-badge-mood">{{ . }}</span>{{ else }}{{ with .Params.weather }}<span class="diary-badge diary-badge-mood">{{ . }}</span>{{ end }}{{ end }}
                 {{ if .Params.pinned }}<span class="diary-badge diary-badge-pinned">置顶</span>{{ end }}
@@ -94,7 +95,7 @@
           {{ else }}
             <div class="home-diary-cover-wrap home-diary-cover-wrap--text">
               <span class="home-diary-quote-watermark" aria-hidden="true">“</span>
-              <div class="diary-badges-row">
+              <div class="home-diary-badges-row">
                 {{ range (.GetTerms "diary_categories") }}<span class="diary-badge diary-badge-cat">{{ .LinkTitle }}</span>{{ end }}
                 {{ with .Params.mood }}<span class="diary-badge diary-badge-mood">{{ . }}</span>{{ else }}{{ with .Params.weather }}<span class="diary-badge diary-badge-mood">{{ . }}</span>{{ end }}{{ end }}
                 {{ if .Params.pinned }}<span class="diary-badge diary-badge-pinned">置顶</span>{{ end }}
@@ -137,11 +138,22 @@
   {{ range first 1 (where $allImages "category" "photography") }}{{ $homeSamples = $homeSamples | append . }}{{ end }}
   {{ range first 1 (where $allImages "category" "daily") }}{{ $homeSamples = $homeSamples | append . }}{{ end }}
   {{ range first 2 (where $allImages "category" "anime") }}{{ $homeSamples = $homeSamples | append . }}{{ end }}
+  {{/* 某个分区内容不足时，从全站作品补齐到 4 张，避免精选相册留空 */}}
+  {{ if lt (len $homeSamples) 4 }}
+    {{ $usedImages := slice }}
+    {{ range $homeSamples }}{{ $usedImages = $usedImages | append .image }}{{ end }}
+    {{ range $allImages }}
+      {{ if and (lt (len $homeSamples) 4) (not (in $usedImages .image)) }}
+        {{ $homeSamples = $homeSamples | append . }}
+        {{ $usedImages = $usedImages | append .image }}
+      {{ end }}
+    {{ end }}
+  {{ end }}
   <div class="home-gallery-grid">
     {{ range $homeSamples }}
       <a class="home-gallery-card gallery-open" href="{{ .original | default .image | relURL }}" data-image="{{ .image | relURL }}" data-caption="{{ .caption }}" data-category="{{ if eq .category "photography" }}摄影{{ else if eq .category "daily" }}日常{{ else }}动漫{{ end }}" data-date="{{ .date }}" data-tags="{{ delimit .tags " · " }}" title="{{ .caption }}">
         <div class="home-gallery-media">
-          <img src="{{ .image | relURL }}" alt="{{ .caption }}" loading="lazy">
+          <img src="{{ .thumb | default .image | relURL }}" alt="{{ .caption }}" loading="lazy" decoding="async">
           <div class="home-gallery-overlay">
             <span class="home-gallery-zoom">🔍 放大欣赏</span>
           </div>

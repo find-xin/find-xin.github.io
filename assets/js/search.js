@@ -8,22 +8,28 @@
 
   let documents = [];
   let currentFilter = 'all';
+  let inputTimer = null;
+  let isComposing = false;
+
+  const escapeHTML = (str) => window.youshuSearch.escapeHTML(str);
+  const highlightMatch = (text, query) => window.youshuSearch.highlight(text, query);
 
   const params = new URLSearchParams(location.search);
   input.value = params.get('q') || '';
 
-  const escapeHTML = (str) => {
-    return (str || '').replace(/[&<>'"]/g, tag => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-    }[tag] || tag));
+  const countDocuments = (docs) => {
+    const counts = { all: docs.length, posts: 0, diary: 0, gallery: 0 };
+    docs.forEach(doc => {
+      if (Object.prototype.hasOwnProperty.call(counts, doc.section)) counts[doc.section] += 1;
+    });
+    return counts;
   };
 
-  const highlightMatch = (text, query) => {
-    if (!query) return escapeHTML(text);
-    const escapedText = escapeHTML(text);
-    const escapedQuery = escapeHTML(query);
-    const regex = new RegExp(`(${escapedQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-    return escapedText.replace(regex, '<mark>$1</mark>');
+  const syncURL = (query) => {
+    const nextURL = new URL(location.href);
+    if (query) nextURL.searchParams.set('q', query);
+    else nextURL.searchParams.delete('q');
+    history.replaceState({}, '', nextURL);
   };
 
   const parseQueryScope = (rawQuery) => {
@@ -70,6 +76,43 @@
     return { text: '页面', class: 'post' };
   };
 
+  const renderCards = (items, term) => {
+    if (!items.length) {
+      results.replaceChildren();
+      return;
+    }
+
+    const html = items.map(match => {
+      const badge = getSectionBadge(match);
+      const url = escapeHTML(match.url || '');
+      const titleHTML = term ? highlightMatch(match.title || '', term) : escapeHTML(match.title || '');
+      const snippetHTML = match.snippet ? (term ? highlightMatch(match.snippet, term) : escapeHTML(match.snippet)) : '';
+      const dateDisplay = match.date ? `${match.year ? match.year + '-' : ''}${match.date}` : '';
+
+      return `
+        <article class="search-result-card" data-url="${url}">
+          <div class="search-result-header">
+            <span class="search-result-badge search-result-badge--${badge.class}">${escapeHTML(badge.text)}</span>
+            <span class="search-result-arrow" aria-hidden="true">${escapeHTML(dateDisplay || '↗')}</span>
+          </div>
+          <h3 class="search-result-title"><a href="${url}">${titleHTML}</a></h3>
+          ${snippetHTML ? `<p class="search-result-snippet">${snippetHTML}</p>` : ''}
+        </article>
+      `;
+    }).join('');
+
+    results.innerHTML = html;
+  };
+
+  // 事件委托：避免为每个搜索结果单独绑定监听器
+  results.addEventListener('click', (e) => {
+    if (e.target.closest('a')) return;
+    const card = e.target.closest('.search-result-card');
+    if (!card || !card.dataset.url) return;
+    if (e.metaKey || e.ctrlKey) window.open(card.dataset.url, '_blank', 'noopener');
+    else window.location.href = card.dataset.url;
+  });
+
   const runSearch = (rawQuery) => {
     const { scope: parsedScope, cleanQuery } = parseQueryScope(rawQuery);
     const effectiveScope = parsedScope || currentFilter || 'all';
@@ -87,37 +130,22 @@
     }
 
     if (!cleanQuery) {
+      updateFilterCounts(countDocuments(documents));
       if (effectiveScope !== 'all') {
         const scopedDocs = documents.filter(d => d.section === effectiveScope);
-        renderCards(scopedDocs, '', effectiveScope);
+        renderCards(scopedDocs, '');
         status.textContent = `共 ${scopedDocs.length} 篇相关内容`;
         return;
       }
       status.textContent = '输入标题、正文、标签或使用 @日记 快速检索全站内容。';
-      updateFilterCounts({
-        all: documents.length,
-        posts: documents.filter(d => d.section === 'posts').length,
-        diary: documents.filter(d => d.section === 'diary').length,
-        gallery: documents.filter(d => d.section === 'gallery').length
-      });
       return;
     }
 
     const q = cleanQuery.toLowerCase();
-
-    // 1. 全站匹配
     const allMatches = documents.filter(doc => window.youshuSearch.matches(doc, q));
-
-    // 2. 更新数量
-    const counts = {
-      all: allMatches.length,
-      posts: allMatches.filter(d => d.section === 'posts').length,
-      diary: allMatches.filter(d => d.section === 'diary').length,
-      gallery: allMatches.filter(d => d.section === 'gallery').length
-    };
+    const counts = countDocuments(allMatches);
     updateFilterCounts(counts);
 
-    // 3. 范围过滤
     const matches = effectiveScope === 'all'
       ? allMatches
       : allMatches.filter(d => d.section === effectiveScope);
@@ -132,37 +160,6 @@
     renderCards(matches, q, effectiveScope);
   };
 
-  const renderCards = (items, term, scope) => {
-    for (const match of items) {
-      const card = document.createElement('article');
-      card.className = 'search-result-card';
-
-      const badge = getSectionBadge(match);
-      const titleHTML = term ? highlightMatch(match.title || '', term) : escapeHTML(match.title || '');
-      const snippetHTML = match.snippet ? (term ? highlightMatch(match.snippet, term) : escapeHTML(match.snippet)) : '';
-      const dateDisplay = match.date ? `${match.year ? match.year + '-' : ''}${match.date}` : '';
-
-      card.innerHTML = `
-        <div class="search-result-header">
-          <span class="search-result-badge search-result-badge--${badge.class}">${badge.text}</span>
-          <span class="search-result-arrow" aria-hidden="true">${dateDisplay || '↗'}</span>
-        </div>
-        <h3 class="search-result-title"><a href="${match.url}">${titleHTML}</a></h3>
-        ${snippetHTML ? `<p class="search-result-snippet">${snippetHTML}</p>` : ''}
-      `;
-
-      card.addEventListener('click', (e) => {
-        if (!e.target.closest('a')) {
-          if (e.metaKey || e.ctrlKey) window.open(match.url, '_blank');
-          else window.location.href = match.url;
-        }
-      });
-
-      results.append(card);
-    }
-  };
-
-  // Load index data from /index.json
   const loadIndex = async () => {
     try {
       documents = await window.youshuSearch.load();
@@ -175,6 +172,7 @@
   if (filterPills) {
     filterPills.querySelectorAll('.search-filter-pill').forEach(btn => {
       btn.addEventListener('click', () => {
+        clearTimeout(inputTimer);
         currentFilter = btn.dataset.filter || 'all';
         updateFilterUI(currentFilter);
         const { scope, cleanQuery } = parseQueryScope(input.value);
@@ -191,56 +189,38 @@
     });
   }
 
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const query = input.value.trim();
-    const nextURL = new URL(location.href);
-    if (query) nextURL.searchParams.set('q', query);
-    else nextURL.searchParams.delete('q');
-    history.replaceState({}, '', nextURL);
-    runSearch(query);
+  const scheduleSearch = () => {
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(() => {
+      const query = input.value.trim();
+      syncURL(query);
+      runSearch(query);
+    }, 110);
+  };
+
+  // 中文输入法组合输入期间不触发搜索
+  input.addEventListener('compositionstart', () => { isComposing = true; });
+  input.addEventListener('compositionend', () => {
+    isComposing = false;
+    scheduleSearch();
+  });
+  input.addEventListener('input', () => {
+    if (!isComposing) scheduleSearch();
   });
 
-  input.addEventListener('input', () => {
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    clearTimeout(inputTimer);
     const query = input.value.trim();
-    const nextURL = new URL(location.href);
-    if (query) nextURL.searchParams.set('q', query);
-    else nextURL.searchParams.delete('q');
-    history.replaceState({}, '', nextURL);
+    syncURL(query);
     runSearch(query);
   });
 
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      const filters = ['all', 'posts', 'diary', 'gallery'];
-      let idx = filters.indexOf(currentFilter);
-      if (idx === -1) idx = 0;
-      if (e.shiftKey) {
-        idx = (idx - 1 + filters.length) % filters.length;
-      } else {
-        idx = (idx + 1) % filters.length;
-      }
-      currentFilter = filters[idx];
-      updateFilterUI(currentFilter);
-
-      const { scope, cleanQuery } = parseQueryScope(input.value);
-      if (scope) {
-        if (currentFilter === 'all') input.value = cleanQuery;
-        else {
-          const prefixName = currentFilter === 'posts' ? '文章' : (currentFilter === 'diary' ? '日记' : '相册');
-          input.value = `@${prefixName} ${cleanQuery}`.trim();
-        }
-      }
-      runSearch(input.value);
-      return;
-    }
-
     if (e.key === 'Escape') {
+      clearTimeout(inputTimer);
       input.value = '';
-      const nextURL = new URL(location.href);
-      nextURL.searchParams.delete('q');
-      history.replaceState({}, '', nextURL);
+      syncURL('');
       runSearch('');
     }
   });

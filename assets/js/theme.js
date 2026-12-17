@@ -1,5 +1,42 @@
 (() => {
   const root = document.documentElement;
+  const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const scrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
+
+  const safeStorage = {
+    get(key) {
+      try { return localStorage.getItem(key); } catch (_) { return null; }
+    },
+    set(key, value) {
+      try { localStorage.setItem(key, value); } catch (_) { /* Storage may be disabled. */ }
+    },
+    remove(key) {
+      try { localStorage.removeItem(key); } catch (_) { /* Storage may be disabled. */ }
+    }
+  };
+
+  const escapeHTML = (str) => String(str ?? '').replace(/[&<>'"]/g, tag => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+  }[tag] || tag));
+
+  // 在原始文本上匹配后再逐段转义，避免高亮破坏 &amp; 等 HTML 实体
+  const highlightText = (text, query) => {
+    const source = String(text ?? '');
+    const term = String(query ?? '').trim();
+    if (!term) return escapeHTML(source);
+    const regex = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    let result = '';
+    let lastIndex = 0;
+    let match;
+    while ((match = regex.exec(source)) !== null) {
+      if (!match[0]) { regex.lastIndex++; continue; }
+      result += escapeHTML(source.slice(lastIndex, match.index));
+      result += `<mark>${escapeHTML(match[0])}</mark>`;
+      lastIndex = match.index + match[0].length;
+    }
+    return result + escapeHTML(source.slice(lastIndex));
+  };
 
   // Share one index request between the search page and Spotlight. Retry failures.
   let searchIndexPromise;
@@ -20,12 +57,14 @@
     matches(doc, query) {
       let fields = searchableText.get(doc);
       if (!fields) {
-        fields = [doc.title || '', doc.snippet || '', ...(doc.tags || [])]
+        fields = [doc.title || '', doc.snippet || '', doc.content || '', ...(doc.tags || [])]
           .map(value => (value || '').toLowerCase());
         searchableText.set(doc, fields);
       }
       return fields.some(value => value.includes(query));
-    }
+    },
+    escapeHTML,
+    highlight: highlightText
   };
 
   // Coalesce bursts of events into one update before the next paint.
@@ -43,6 +82,10 @@
 
   // 1. Theme switcher with smooth transition
   const button = document.querySelector('.theme-toggle');
+  const updateThemeColorMeta = (dark) => {
+    const meta = document.getElementById('theme-color-meta');
+    if (meta) meta.setAttribute('content', dark ? '#111317' : '#f7f8fa');
+  };
   if (button) {
     const updateButton = () => {
       const dark = root.dataset.theme === 'dark';
@@ -50,6 +93,7 @@
       button.setAttribute('aria-label', dark ? '切换为白天模式' : '切换为夜间模式');
       button.querySelector('.theme-icon').textContent = dark ? '☀' : '☾';
       button.querySelector('.theme-label').textContent = dark ? '白天' : '夜间';
+      updateThemeColorMeta(dark);
     };
 
     const switchTheme = () => {
@@ -57,7 +101,7 @@
       root.dataset.theme = theme;
       root.classList.toggle('dark-mode', theme === 'dark');
       document.body.classList.toggle('dark-mode', theme === 'dark');
-      try { localStorage.setItem('xin-theme', theme); } catch (_) { /* Storage may be disabled. */ }
+      safeStorage.set('xin-theme', theme);
       updateButton();
 
       // Sync theme to Giscus iframe
@@ -77,29 +121,53 @@
     updateButton();
   }
 
-  // 2. Reading Progress Bar
+  // 非 macOS 平台将快捷键提示从 ⌘K 切换为 Ctrl K
+  const isMacLike = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+  if (!isMacLike) {
+    document.querySelectorAll('.header-search-kbd').forEach(kbd => {
+      kbd.textContent = 'Ctrl K';
+    });
+  }
+
+  // 2. Reading Progress Bar (缓存文档高度，避免滚动时反复触发布局计算)
   const progressBar = document.getElementById('reading-progress');
+  let progressMax = 0;
   const updateProgress = () => {
     if (!progressBar) return;
-    const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
-    if (totalHeight > 10) {
-      const progress = (window.scrollY / totalHeight) * 100;
+    if (progressMax > 10) {
+      const progress = (window.scrollY / progressMax) * 100;
       progressBar.style.width = `${Math.min(100, Math.max(0, progress))}%`;
     } else {
       progressBar.style.width = '0%';
     }
   };
+  const measureProgress = () => {
+    if (!progressBar) return;
+    progressMax = document.documentElement.scrollHeight - window.innerHeight;
+    updateProgress();
+  };
 
   // 3. Smooth Back to Top
   const btt = document.getElementById('back-to-top');
+  let bttVisible = false;
   const updateBackToTop = () => {
     if (!btt) return;
-    if (window.scrollY > 320) {
-      btt.classList.add('is-visible');
-    } else {
-      btt.classList.remove('is-visible');
-    }
+    const shouldShow = window.scrollY > 320;
+    if (shouldShow === bttVisible) return;
+    bttVisible = shouldShow;
+    btt.classList.toggle('is-visible', shouldShow);
   };
+
+  if (progressBar) {
+    measureProgress();
+    window.addEventListener('load', measureProgress, { once: true });
+    if ('ResizeObserver' in window) {
+      const progressObserver = new ResizeObserver(onAnimationFrame(measureProgress));
+      progressObserver.observe(document.body);
+    } else {
+      window.addEventListener('resize', onAnimationFrame(measureProgress), { passive: true });
+    }
+  }
 
   window.addEventListener('scroll', onAnimationFrame(() => {
     updateProgress();
@@ -108,15 +176,21 @@
 
   if (btt) {
     btt.addEventListener('click', () => {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: scrollBehavior });
     });
   }
 
-  // 4. Mobile Menu Click Outside to Close
+  // 4. Mobile Menu Click Outside / Escape to Close
   const mobileMenu = document.querySelector('.mobile-menu');
   if (mobileMenu) {
     document.addEventListener('click', (e) => {
       if (mobileMenu.open && !mobileMenu.contains(e.target)) {
+        mobileMenu.removeAttribute('open');
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && mobileMenu.open) {
         mobileMenu.removeAttribute('open');
       }
     });
@@ -129,8 +203,8 @@
     });
   }
 
-  // 5. Code Block Enhancement (Mac Window Dots, Lang Badge & Copy)
-  const codeBlocks = document.querySelectorAll('.post-content pre, .diary-single-content pre');
+  // 5. Code Block Enhancement (Window Dots, Lang Badge & Copy)
+  const codeBlocks = document.querySelectorAll('.post-content pre');
   codeBlocks.forEach(pre => {
     if (pre.querySelector('.code-copy-btn')) return;
 
@@ -140,11 +214,11 @@
     if (codeEl) {
       const langClass = Array.from(codeEl.classList).find(c => c.startsWith('language-') || c.startsWith('lang-'));
       if (langClass) {
-        lang = langClass.replace(/^(language-|lang-)/, '').toUpperCase();
+        lang = langClass.replace(/^(language-|lang-)/, '').toUpperCase().slice(0, 24);
       }
     }
 
-    // Create macOS Header Bar
+    // Create Header Bar
     const headerBar = document.createElement('div');
     headerBar.className = 'code-window-header';
     headerBar.innerHTML = `
@@ -152,7 +226,7 @@
         <span class="code-dot dot-red"></span>
         <span class="code-dot dot-yellow"></span>
         <span class="code-dot dot-green"></span>
-        <span class="code-window-lang">${lang}</span>
+        <span class="code-window-lang">${escapeHTML(lang)}</span>
       </div>
     `;
     pre.insertBefore(headerBar, pre.firstChild);
@@ -189,8 +263,9 @@
   });
 
   // 6. Article Images Spotlight / Zoom Lightbox
-  const articleImages = document.querySelectorAll('.post-content img:not(.avatar), .diary-single-content img');
+  const articleImages = document.querySelectorAll('.post-content img:not(.avatar)');
   if (articleImages.length > 0) {
+    let lastZoomTrigger = null;
     let overlay = document.getElementById('image-zoom-overlay');
     if (!overlay) {
       overlay = document.createElement('div');
@@ -202,95 +277,150 @@
       overlay.innerHTML = `
         <div class="zoom-backdrop"></div>
         <div class="zoom-content">
-          <img class="zoom-img" alt="" src="" />
+          <img class="zoom-img" alt="" decoding="async" />
           <p class="zoom-caption"></p>
         </div>
         <button class="zoom-close-btn" type="button" aria-label="关闭预览">×</button>
       `;
       document.body.appendChild(overlay);
-
-      const closeZoom = () => {
-        overlay.classList.remove('is-active');
-        document.body.classList.remove('is-zoomed');
-      };
-
-      overlay.addEventListener('click', (e) => {
-        if (!e.target.closest('.zoom-img')) {
-          closeZoom();
-        }
-      });
-
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && overlay.classList.contains('is-active')) {
-          closeZoom();
-        }
-      });
     }
 
     const zoomImg = overlay.querySelector('.zoom-img');
     const zoomCaption = overlay.querySelector('.zoom-caption');
+    const zoomCloseBtn = overlay.querySelector('.zoom-close-btn');
+    const closeZoom = () => {
+      if (!overlay.classList.contains('is-active')) return;
+      overlay.classList.remove('is-active');
+      document.body.classList.remove('is-zoomed');
+      // 释放大图缓存，避免关闭后仍占用内存
+      if (zoomImg) zoomImg.removeAttribute('src');
+      if (lastZoomTrigger && typeof lastZoomTrigger.focus === 'function') {
+        lastZoomTrigger.focus({ preventScroll: true });
+      }
+      lastZoomTrigger = null;
+    };
+
+    overlay.addEventListener('click', (e) => {
+      if (!e.target.closest('.zoom-img')) {
+        closeZoom();
+      }
+    });
+
+    overlay.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        if (zoomCloseBtn) zoomCloseBtn.focus({ preventScroll: true });
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && overlay.classList.contains('is-active')) {
+        closeZoom();
+      }
+    });
+
+    const openZoom = (img) => {
+      if (!zoomImg) return;
+      lastZoomTrigger = img;
+      zoomImg.src = img.currentSrc || img.src;
+      zoomImg.alt = img.alt || '文章配图';
+      if (zoomCaption) zoomCaption.textContent = img.alt || '';
+      overlay.classList.add('is-active');
+      document.body.classList.add('is-zoomed');
+      const focusClose = () => {
+        if (overlay.classList.contains('is-active') && zoomCloseBtn) {
+          zoomCloseBtn.focus({ preventScroll: true });
+        }
+      };
+      focusClose();
+      requestAnimationFrame(focusClose);
+      setTimeout(focusClose, 60);
+    };
 
     articleImages.forEach(img => {
       if (img.closest('a')) return;
 
       img.classList.add('zoomable-image');
-      img.addEventListener('click', () => {
-        zoomImg.src = img.currentSrc || img.src;
-        zoomImg.alt = img.alt || '文章配图';
-        zoomCaption.textContent = img.alt || '';
-        overlay.classList.add('is-active');
-        document.body.classList.add('is-zoomed');
+      img.tabIndex = 0;
+      img.setAttribute('role', 'button');
+      img.setAttribute('aria-label', img.alt ? `放大查看图片：${img.alt}` : '放大查看图片');
+      img.addEventListener('click', () => openZoom(img));
+      img.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openZoom(img);
+        }
       });
     });
   }
 
   // 7. Table of Contents (TOC) Scroll Spy
-  const tocContainer = document.querySelector('.post-toc-content');
+  const tocContainer = document.querySelector('.post-toc-content, .post-toc-mobile .post-toc-content');
   if (tocContainer) {
-    const tocLinks = Array.from(document.querySelectorAll('.post-toc-content a, .post-toc-mobile .post-toc-content a'));
-    const headings = tocLinks.map(link => {
+    const tocLinks = Array.from(document.querySelectorAll('.post-toc-content a'));
+    const headingMap = new Map();
+    tocLinks.forEach(link => {
       const href = link.getAttribute('href');
-      if (!href || !href.startsWith('#')) return null;
-      try {
-        const id = decodeURIComponent(href.slice(1));
-        return document.getElementById(id);
-      } catch (_) {
-        return null;
+      if (!href || !href.startsWith('#')) return;
+      let id;
+      try { id = decodeURIComponent(href.slice(1)); } catch (_) { id = href.slice(1); }
+      if (!headingMap.has(id)) {
+        const el = document.getElementById(id);
+        if (el) headingMap.set(id, el);
       }
-    }).filter(Boolean);
+    });
+    const headings = Array.from(headingMap.entries());
 
     if (headings.length > 0) {
-      let activeIndex = -1;
-      const updateTocSpy = () => {
-        const scrollY = window.scrollY;
-        const triggerOffset = 130;
-
-        let current = -1;
-        for (let i = 0; i < headings.length; i++) {
-          if (headings[i].offsetTop - triggerOffset <= scrollY) {
-            current = i;
-          } else {
-            break;
+      let activeId = null;
+      let headingTops = [];
+      const decodeHrefId = (href) => {
+        if (!href || !href.startsWith('#')) return '';
+        try { return decodeURIComponent(href.slice(1)); } catch (_) { return href.slice(1); }
+      };
+      const measureToc = () => {
+        const scrollTop = window.scrollY || window.pageYOffset || 0;
+        headingTops = headings.map(([id, el]) => ({
+          id,
+          top: el.getBoundingClientRect().top + scrollTop
+        }));
+      };
+      const setActiveToc = (id) => {
+        if (id === activeId) return;
+        activeId = id;
+        tocLinks.forEach(link => {
+          link.classList.toggle('is-active', decodeHrefId(link.getAttribute('href')) === id);
+        });
+        const activeDesktopLink = document.querySelector('.post-toc .post-toc-content a.is-active');
+        if (activeDesktopLink) {
+          const parent = activeDesktopLink.closest('.post-toc');
+          if (parent) {
+            const linkRect = activeDesktopLink.getBoundingClientRect();
+            const parentRect = parent.getBoundingClientRect();
+            if (linkRect.top < parentRect.top + 12 || linkRect.bottom > parentRect.bottom - 12) {
+              parent.scrollTop += (linkRect.top - parentRect.top) - (parent.clientHeight / 2);
+            }
           }
         }
-
-        if (current !== activeIndex) {
-          activeIndex = current;
-          tocLinks.forEach((link, idx) => {
-            const isTarget = Math.floor(idx % headings.length) === activeIndex;
-            link.classList.toggle('is-active', isTarget);
-            if (isTarget && link.closest('.post-toc')) {
-              const parent = link.closest('.post-toc');
-              const linkTop = link.offsetTop - parent.offsetTop;
-              if (linkTop < parent.scrollTop || linkTop > parent.scrollTop + parent.clientHeight - 40) {
-                link.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-              }
-            }
-          });
+      };
+      const updateTocSpy = () => {
+        const scrollY = (window.scrollY || window.pageYOffset || 0) + 130;
+        let currentId = null;
+        for (let i = 0; i < headingTops.length; i++) {
+          if (headingTops[i].top <= scrollY) currentId = headingTops[i].id;
+          else break;
         }
+        if (currentId) setActiveToc(currentId);
       };
 
       window.addEventListener('scroll', onAnimationFrame(updateTocSpy), { passive: true });
+      window.addEventListener('resize', onAnimationFrame(() => { measureToc(); updateTocSpy(); }), { passive: true });
+      window.addEventListener('load', () => { measureToc(); updateTocSpy(); }, { once: true });
+      const postContent = document.querySelector('.post-content');
+      if (postContent) {
+        postContent.addEventListener('load', onAnimationFrame(() => { measureToc(); updateTocSpy(); }), true);
+      }
+      measureToc();
       updateTocSpy();
     }
   }
@@ -307,19 +437,17 @@
   let lastMouseX = -1;
   let lastMouseY = -1;
   let currentFilter = 'all';
+  let lastFocusedBeforeSpotlight = null;
+  let lastSpotlightQuery = null;
 
-  const escapeHTML = (str) => {
-    return (str || '').replace(/[&<>'"]/g, tag => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-    }[tag] || tag));
-  };
+  const highlightMatch = (text, query) => window.youshuSearch.highlight(text, query);
 
-  const highlightMatch = (text, query) => {
-    if (!query) return escapeHTML(text);
-    const escapedText = escapeHTML(text);
-    const escapedQuery = escapeHTML(query);
-    const regex = new RegExp(`(${escapedQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-    return escapedText.replace(regex, '<mark>$1</mark>');
+  const countDocuments = (docs) => {
+    const counts = { all: docs.length, posts: 0, diary: 0, gallery: 0 };
+    docs.forEach(doc => {
+      if (Object.prototype.hasOwnProperty.call(counts, doc.section)) counts[doc.section] += 1;
+    });
+    return counts;
   };
 
   const parseQueryScope = (rawQuery) => {
@@ -370,11 +498,19 @@
     activeIndex = -1;
   };
 
-  const openSpotlight = async () => {
+  const setSpotlightBackgroundInert = (inert) => {
+    document.querySelectorAll('header.header, main, footer.footer, #back-to-top').forEach(el => {
+      if ('inert' in el) el.inert = inert;
+    });
+  };
+
+  const openSpotlight = async (trigger) => {
     if (!spotlightModal) return;
+    lastFocusedBeforeSpotlight = trigger || document.activeElement;
     spotlightModal.classList.add('is-open');
     spotlightModal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('is-modal-open');
+    setSpotlightBackgroundInert(true);
     isKeyboardNavigating = false;
     lastMouseX = -1;
     lastMouseY = -1;
@@ -382,7 +518,10 @@
     updateFilterUI('all');
     if (spotlightInput) {
       spotlightInput.value = '';
-      spotlightInput.focus();
+      spotlightInput.focus({ preventScroll: true });
+      requestAnimationFrame(() => {
+        if (spotlightModal.classList.contains('is-open')) spotlightInput.focus({ preventScroll: true });
+      });
     }
     renderSpotlightInitial();
 
@@ -391,22 +530,15 @@
       try {
         searchDocuments = await window.youshuSearch.load();
         if (spotlightStatus) spotlightStatus.textContent = `${searchDocuments.length} 篇内容已就绪`;
-        updateFilterCounts({
-          all: searchDocuments.length,
-          posts: searchDocuments.filter(d => d.section === 'posts').length,
-          diary: searchDocuments.filter(d => d.section === 'diary').length,
-          gallery: searchDocuments.filter(d => d.section === 'gallery').length
-        });
+        updateFilterCounts(countDocuments(searchDocuments));
+        if (spotlightInput && spotlightInput.value.trim()) {
+          performSearch(spotlightInput.value);
+        }
       } catch (_) {
         if (spotlightStatus) spotlightStatus.textContent = '索引异常';
       }
     } else {
-      updateFilterCounts({
-        all: searchDocuments.length,
-        posts: searchDocuments.filter(d => d.section === 'posts').length,
-        diary: searchDocuments.filter(d => d.section === 'diary').length,
-        gallery: searchDocuments.filter(d => d.section === 'gallery').length
-      });
+      updateFilterCounts(countDocuments(searchDocuments));
     }
   };
 
@@ -415,8 +547,13 @@
     spotlightModal.classList.remove('is-open');
     spotlightModal.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('is-modal-open');
+    setSpotlightBackgroundInert(false);
     activeIndex = -1;
     isKeyboardNavigating = false;
+    if (lastFocusedBeforeSpotlight && typeof lastFocusedBeforeSpotlight.focus === 'function') {
+      lastFocusedBeforeSpotlight.focus({ preventScroll: true });
+    }
+    lastFocusedBeforeSpotlight = null;
   };
 
   const scrollToActiveItem = (item) => {
@@ -474,30 +611,21 @@
       const titleHTML = queryTerm ? highlightMatch(item.title || '', queryTerm) : escapeHTML(item.title || '');
       const snippetHTML = item.snippet ? (queryTerm ? highlightMatch(item.snippet, queryTerm) : escapeHTML(item.snippet)) : '';
       return `
-        <a class="spotlight-item${idx === 0 ? ' is-active' : ''}" href="${item.url}" data-index="${idx}">
+        <a class="spotlight-item${idx === 0 ? ' is-active' : ''}" href="${escapeHTML(item.url)}" data-index="${idx}">
           <div class="spotlight-item-header">
-            <span class="spotlight-badge ${badgeClass}">${sectionBadge}</span>
+            <span class="spotlight-badge ${badgeClass}">${escapeHTML(sectionBadge)}</span>
             <span class="spotlight-item-title">${titleHTML}</span>
-            <time class="spotlight-item-date">${timeDisplay}</time>
+            <time class="spotlight-item-date">${escapeHTML(timeDisplay)}</time>
           </div>
           ${snippetHTML ? `<p class="spotlight-item-snippet">${snippetHTML}</p>` : ''}
         </a>
       `;
     }).join('');
-
-    spotlightResults.querySelectorAll('.spotlight-item').forEach(el => {
-      el.addEventListener('mouseenter', () => {
-        if (isKeyboardNavigating) return;
-        const currentActive = spotlightResults.querySelector('.spotlight-item.is-active');
-        if (currentActive) currentActive.classList.remove('is-active');
-        el.classList.add('is-active');
-        activeIndex = parseInt(el.dataset.index, 10);
-      });
-    });
   };
 
   const performSearch = (query) => {
     if (!spotlightResults) return;
+    lastSpotlightQuery = query;
 
     const { scope: parsedScope, cleanQuery } = parseQueryScope(query);
     const effectiveScope = parsedScope || currentFilter || 'all';
@@ -513,24 +641,15 @@
     }
 
     if (!cleanQuery) {
+      if (spotlightStatus) spotlightStatus.textContent = `${searchDocuments.length} 篇内容已就绪`;
       if (effectiveScope !== 'all') {
         const scopedDocs = searchDocuments.filter(d => d.section === effectiveScope);
-        updateFilterCounts({
-          all: searchDocuments.length,
-          posts: searchDocuments.filter(d => d.section === 'posts').length,
-          diary: searchDocuments.filter(d => d.section === 'diary').length,
-          gallery: searchDocuments.filter(d => d.section === 'gallery').length
-        });
+        updateFilterCounts(countDocuments(searchDocuments));
         renderResultsList(scopedDocs.slice(0, 30), '', '');
         return;
       }
       renderSpotlightInitial();
-      updateFilterCounts({
-        all: searchDocuments.length,
-        posts: searchDocuments.filter(d => d.section === 'posts').length,
-        diary: searchDocuments.filter(d => d.section === 'diary').length,
-        gallery: searchDocuments.filter(d => d.section === 'gallery').length
-      });
+      updateFilterCounts(countDocuments(searchDocuments));
       return;
     }
 
@@ -540,12 +659,7 @@
     const allMatches = searchDocuments.filter(doc => window.youshuSearch.matches(doc, q));
 
     // 2. 更新分类匹配数量
-    const counts = {
-      all: allMatches.length,
-      posts: allMatches.filter(d => d.section === 'posts').length,
-      diary: allMatches.filter(d => d.section === 'diary').length,
-      gallery: allMatches.filter(d => d.section === 'gallery').length
-    };
+    const counts = countDocuments(allMatches);
     updateFilterCounts(counts);
 
     // 3. 当前有效范围过滤
@@ -566,6 +680,7 @@
       </div>
     `;
 
+    if (spotlightStatus) spotlightStatus.textContent = `找到 ${matches.length} 条结果`;
     renderResultsList(matches, q, emptyMessage);
   };
 
@@ -630,14 +745,29 @@
     }, 180);
   };
 
+  let spotlightSearchTimer = null;
+  let spotlightComposing = false;
+  const scheduleSpotlightSearch = () => {
+    clearTimeout(spotlightSearchTimer);
+    spotlightSearchTimer = setTimeout(() => {
+      if (spotlightInput) performSearch(spotlightInput.value);
+    }, 110);
+  };
+
   if (spotlightInput) {
-    spotlightInput.addEventListener('input', (e) => {
-      performSearch(e.target.value);
+    spotlightInput.addEventListener('compositionstart', () => { spotlightComposing = true; });
+    spotlightInput.addEventListener('compositionend', () => {
+      spotlightComposing = false;
+      scheduleSpotlightSearch();
+    });
+    spotlightInput.addEventListener('input', () => {
+      if (!spotlightComposing) scheduleSpotlightSearch();
     });
 
     spotlightInput.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
         e.preventDefault();
+        clearTimeout(spotlightSearchTimer);
         const filters = ['all', 'posts', 'diary', 'gallery'];
         let idx = filters.indexOf(currentFilter);
         if (idx === -1) idx = 0;
@@ -661,6 +791,12 @@
         }
         performSearch(spotlightInput.value);
         return;
+      }
+
+      // 若防抖尚未完成就按方向键/回车，先立即同步当前输入结果
+      if (['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key) && spotlightInput.value !== lastSpotlightQuery) {
+        clearTimeout(spotlightSearchTimer);
+        performSearch(spotlightInput.value);
       }
 
       const items = Array.from(spotlightResults ? spotlightResults.querySelectorAll('.spotlight-item') : []);
@@ -706,6 +842,7 @@
   if (spotlightFilters) {
     spotlightFilters.querySelectorAll('.spotlight-filter-btn').forEach(btn => {
       btn.addEventListener('click', () => {
+        clearTimeout(spotlightSearchTimer);
         currentFilter = btn.dataset.filter || 'all';
         updateFilterUI(currentFilter);
         if (spotlightInput) {
@@ -725,7 +862,38 @@
     });
   }
 
+  if (spotlightResults) {
+    spotlightResults.addEventListener('mouseover', (e) => {
+      if (isKeyboardNavigating) return;
+      const el = e.target.closest('.spotlight-item');
+      if (!el) return;
+      const currentActive = spotlightResults.querySelector('.spotlight-item.is-active');
+      if (currentActive === el) return;
+      if (currentActive) currentActive.classList.remove('is-active');
+      el.classList.add('is-active');
+      activeIndex = parseInt(el.dataset.index, 10);
+    });
+  }
+
   if (spotlightModal) {
+    // 简单焦点循环：焦点在弹窗非输入控件上时，Tab 不逃逸到背景页面
+    spotlightModal.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab' || e.defaultPrevented) return;
+      const focusables = Array.from(spotlightModal.querySelectorAll(
+        'button, [href], input, [tabindex]:not([tabindex="-1"])'
+      )).filter(el => !el.disabled && el.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+
     spotlightModal.addEventListener('mousemove', (e) => {
       if (lastMouseX === -1 && lastMouseY === -1) {
         lastMouseX = e.clientX;
@@ -754,7 +922,7 @@
   navSearchLinks.forEach(link => {
     link.addEventListener('click', (e) => {
       e.preventDefault();
-      openSpotlight();
+      openSpotlight(link);
     });
   });
 
@@ -784,8 +952,8 @@
     }
   });
 
-  // 9. External Links Security & Subtle Indicator
-  const contentLinks = document.querySelectorAll('.post-content a:not(.tag):not(.gallery-open), .diary-detail-content a:not(.diary-card-tag)');
+  // 9. External Links Security (fallback for raw HTML links; Markdown 链接由 render hook 处理)
+  const contentLinks = document.querySelectorAll('.post-content a:not(.tag):not(.gallery-open):not(.is-external-link)');
   contentLinks.forEach(link => {
     const href = link.getAttribute('href');
     if (!href) return;
@@ -811,76 +979,86 @@
     daysEl.textContent = String(diffDays);
   }
 
-  // 11. Mouse Tracking Spotlight Effect (Linear / Apple style)
-  const spotlightCards = document.querySelectorAll('.article-card, .diary-card, .friend-card, .post-signature-card');
-  spotlightCards.forEach(card => {
-    card.classList.add('has-spotlight');
-    let pointerX = 0;
-    let pointerY = 0;
-    const updateSpotlight = onAnimationFrame(() => {
-      const rect = card.getBoundingClientRect();
-      const x = pointerX - rect.left;
-      const y = pointerY - rect.top;
-      card.style.setProperty('--mouse-x', `${x}px`);
-      card.style.setProperty('--mouse-y', `${y}px`);
+  // 11. Mouse Tracking Spotlight Effect (desktop fine pointer only, disabled for reduced motion / touch)
+  if (finePointer && !prefersReducedMotion) {
+    const spotlightCards = document.querySelectorAll('.article-card, .diary-card, .friend-card, .post-signature-card');
+    spotlightCards.forEach(card => {
+      card.classList.add('has-spotlight');
+      let pointerX = 0;
+      let pointerY = 0;
+      const updateSpotlight = onAnimationFrame(() => {
+        const rect = card.getBoundingClientRect();
+        const x = pointerX - rect.left;
+        const y = pointerY - rect.top;
+        card.style.setProperty('--mouse-x', `${x}px`);
+        card.style.setProperty('--mouse-y', `${y}px`);
+      });
+      card.addEventListener('mousemove', (e) => {
+        pointerX = e.clientX;
+        pointerY = e.clientY;
+        updateSpotlight();
+      });
     });
-    card.addEventListener('mousemove', (e) => {
-      pointerX = e.clientX;
-      pointerY = e.clientY;
-      updateSpotlight();
-    });
-  });
+  }
 
-  // 12. Subtle Magic Sparkle Click Feedback (Mana dust & starlight particles)
-  const sparkleTypes = ['sparkle-mana', 'sparkle-gold', 'sparkle-star'];
-  document.addEventListener('click', (e) => {
-    // Only spawn 3-4 delicate particles
-    const count = 3;
-    for (let i = 0; i < count; i++) {
-      const sparkle = document.createElement('span');
-      const type = sparkleTypes[(i + Math.floor(Math.random() * sparkleTypes.length)) % sparkleTypes.length];
-      sparkle.className = `magic-sparkle ${type}`;
-      sparkle.style.left = `${e.clientX}px`;
-      sparkle.style.top = `${e.clientY}px`;
-      const angle = (Math.PI * 2 * i) / count + (Math.random() * 0.6);
-      const dist = 14 + Math.random() * 18;
-      sparkle.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
-      sparkle.style.setProperty('--dy', `${Math.sin(angle) * dist}px`);
-      document.body.appendChild(sparkle);
-      setTimeout(() => sparkle.remove(), 650);
-    }
-  }, { passive: true });
+  // 12. Subtle Magic Sparkle Click Feedback (desktop only; respects reduced motion & battery)
+  if (finePointer && !prefersReducedMotion) {
+    const sparkleTypes = ['sparkle-mana', 'sparkle-gold', 'sparkle-star'];
+    document.addEventListener('click', (e) => {
+      const count = 3;
+      for (let i = 0; i < count; i++) {
+        const sparkle = document.createElement('span');
+        const type = sparkleTypes[(i + Math.floor(Math.random() * sparkleTypes.length)) % sparkleTypes.length];
+        sparkle.className = `magic-sparkle ${type}`;
+        sparkle.style.left = `${e.clientX}px`;
+        sparkle.style.top = `${e.clientY}px`;
+        const angle = (Math.PI * 2 * i) / count + (Math.random() * 0.6);
+        const dist = 14 + Math.random() * 18;
+        sparkle.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+        sparkle.style.setProperty('--dy', `${Math.sin(angle) * dist}px`);
+        document.body.appendChild(sparkle);
+        setTimeout(() => sparkle.remove(), 650);
+      }
+    }, { passive: true });
+  }
 
-  // 13. High-Speed Hover & Touch Prefetcher (Instant Navigation)
+  // 13. Lightweight Hover Prefetcher (desktop only, HTML pages only, skips data-saver / slow networks)
   const prefetchedUrls = new Set();
+  const networkInfo = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  const skipPrefetch = Boolean(
+    !finePointer ||
+    (networkInfo && (networkInfo.saveData || /(^|-)2g$/.test(networkInfo.effectiveType || ''))) ||
+    navigator.onLine === false
+  );
   const prefetchUrl = (url) => {
-    if (!url || prefetchedUrls.has(url)) return;
+    if (!url || skipPrefetch || prefetchedUrls.has(url) || prefetchedUrls.size >= 24) return;
     try {
       const parsed = new URL(url, window.location.href);
       if (parsed.origin !== window.location.origin) return;
       if (parsed.pathname === window.location.pathname) return;
-      if (parsed.pathname.endsWith('.xml') || parsed.pathname.endsWith('.pdf') || parsed.pathname.endsWith('.zip')) return;
+      // 仅预取页面，跳过图片、PDF、压缩包、XML、JSON 等资源
+      if (parsed.pathname.lastIndexOf('.') > parsed.pathname.lastIndexOf('/') && !/\.html?$/i.test(parsed.pathname)) return;
 
-      prefetchedUrls.add(url);
+      prefetchedUrls.add(parsed.href);
       const link = document.createElement('link');
       link.rel = 'prefetch';
-      link.href = url;
+      link.href = parsed.href;
       document.head.appendChild(link);
     } catch (_) {}
   };
 
-  let hoverTimer = null;
-  document.addEventListener('mouseover', (e) => {
-    const a = e.target.closest('a');
-    if (!a || !a.href) return;
-    clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(() => prefetchUrl(a.href), 65);
-  }, { passive: true });
-
-  document.addEventListener('touchstart', (e) => {
-    const a = e.target.closest('a');
-    if (a && a.href) prefetchUrl(a.href);
-  }, { passive: true });
+  if (!skipPrefetch) {
+    let hoverTimer = null;
+    document.addEventListener('pointerover', (e) => {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      const a = e.target.closest('a[href]');
+      if (!a) return;
+      if (a.target === '_blank' || a.hasAttribute('download') ||
+          a.classList.contains('gallery-open') || a.classList.contains('nav-search')) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => prefetchUrl(a.href), 80);
+    }, { passive: true });
+  }
 
   // 15. Obsidian Callout Box Parser & Renderer
   const calloutMap = {
@@ -896,7 +1074,7 @@
     'example': { icon: '📝', title: 'Example', class: 'callout-example' }
   };
 
-  document.querySelectorAll('.post-content blockquote, .diary-single-content blockquote').forEach(bq => {
+  document.querySelectorAll('.post-content blockquote').forEach(bq => {
     const firstP = bq.querySelector('p');
     if (!firstP) return;
     const match = firstP.innerHTML.match(/^\s*\[!([a-zA-Z]+)\]\s*(.*?)(?:<br\s*\/?>|\n|$)/);
@@ -911,7 +1089,14 @@
       bq.classList.add('obsidian-callout', config.class);
       const header = document.createElement('div');
       header.className = 'callout-header';
-      header.innerHTML = `<span class="callout-icon" aria-hidden="true">${config.icon}</span><span class="callout-title">${customTitle}</span>`;
+      const iconEl = document.createElement('span');
+      iconEl.className = 'callout-icon';
+      iconEl.setAttribute('aria-hidden', 'true');
+      iconEl.textContent = config.icon;
+      const titleEl = document.createElement('span');
+      titleEl.className = 'callout-title';
+      titleEl.textContent = customTitle;
+      header.append(iconEl, titleEl);
       bq.insertBefore(header, bq.firstChild);
     }
   });
@@ -922,14 +1107,15 @@
     if (h.querySelector('.heading-anchor')) return;
     const anchor = document.createElement('a');
     anchor.className = 'heading-anchor';
-    anchor.href = `#${h.id}`;
+    anchor.href = `#${encodeURIComponent(h.id)}`;
     anchor.setAttribute('aria-label', '复制该小节链接');
     anchor.innerHTML = '<span aria-hidden="true">#</span>';
     anchor.addEventListener('click', async (e) => {
       e.preventDefault();
-      const url = `${window.location.origin}${window.location.pathname}#${h.id}`;
-      history.pushState(null, '', `#${h.id}`);
-      h.scrollIntoView({ behavior: 'smooth' });
+      const hash = `#${encodeURIComponent(h.id)}`;
+      const url = `${window.location.origin}${window.location.pathname}${hash}`;
+      history.pushState(null, '', hash);
+      h.scrollIntoView({ behavior: scrollBehavior });
       try {
         await navigator.clipboard.writeText(url);
         anchor.classList.add('is-copied');
@@ -939,47 +1125,46 @@
     h.appendChild(anchor);
   });
 
-  // 17. Automatic Figcaption for Post Images
-  document.querySelectorAll('.post-content p > img, .diary-single-content p > img').forEach(img => {
-    const alt = img.getAttribute('alt');
-    if (alt && alt.trim() && alt !== '文章配图' && !img.parentElement.querySelector('.img-caption')) {
+  // 17. Automatic Figcaption for Post Images (skip Obsidian/auto-generated alt noise)
+  document.querySelectorAll('.post-content p > img').forEach(img => {
+    const alt = (img.getAttribute('alt') || '').trim();
+    const isAutoAlt = alt === '文章配图' ||
+      /^(pasted[\s_-]*image|image|img|screenshot|截屏|截图)[\s_-]*\d*$/i.test(alt) ||
+      /\.(png|jpe?g|webp|gif|svg)$/i.test(alt);
+    if (alt && !isAutoAlt && !img.parentElement.querySelector('.img-caption')) {
       const caption = document.createElement('span');
       caption.className = 'img-caption';
-      caption.textContent = alt.trim();
+      caption.textContent = alt;
       img.insertAdjacentElement('afterend', caption);
     }
   });
 
-  // 18. External Links Security and Navigation Enhancement
-  document.querySelectorAll('.post-content a, .diary-detail-content a').forEach(a => {
-    const href = a.getAttribute('href');
-    if (href && (href.startsWith('http://') || href.startsWith('https://')) && !href.includes(window.location.hostname)) {
-      a.setAttribute('target', '_blank');
-      a.setAttribute('rel', 'noopener noreferrer');
-      a.classList.add('external-link');
-    }
-  });
-
-  // 19. PDF Reader Fullscreen Control
+  // 18. PDF Reader Fullscreen Control
   window.togglePdfFullscreen = function(containerId) {
     const el = document.getElementById(containerId);
     if (!el) return;
     if (!document.fullscreenElement) {
-      if (el.requestFullscreen) {
-        el.requestFullscreen();
-      } else if (el.webkitRequestFullscreen) {
-        el.webkitRequestFullscreen();
-      } else if (el.msRequestFullscreen) {
-        el.msRequestFullscreen();
-      }
-      el.classList.add('is-fullscreen');
+      try {
+        let request = null;
+        if (el.requestFullscreen) request = el.requestFullscreen();
+        else if (el.webkitRequestFullscreen) request = el.webkitRequestFullscreen();
+        else if (el.msRequestFullscreen) request = el.msRequestFullscreen();
+        if (request && typeof request.then === 'function') {
+          request.then(() => el.classList.add('is-fullscreen')).catch(() => {});
+        } else {
+          el.classList.add('is-fullscreen');
+        }
+      } catch (_) {}
     } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen();
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
-      }
-      el.classList.remove('is-fullscreen');
+      try {
+        let exit = null;
+        if (document.exitFullscreen) exit = document.exitFullscreen();
+        else if (document.webkitExitFullscreen) exit = document.webkitExitFullscreen();
+        if (exit && typeof exit.then === 'function') exit.catch(() => {});
+      } catch (_) {}
+      document.querySelectorAll('.pdf-reader-container.is-fullscreen').forEach(node => {
+        node.classList.remove('is-fullscreen');
+      });
     }
   };
 
@@ -991,42 +1176,53 @@
     }
   });
 
-  // 20. Post Detail Interactive Like Button
+  // 19. Post Detail Interactive Like Button
   function initPostLikeButtons() {
     const likeButtons = document.querySelectorAll('.post-detail-like-btn');
     likeButtons.forEach(btn => {
       const id = btn.dataset.id;
       if (!id) return;
       const storageKey = 'post_liked_' + id;
-      const isLiked = localStorage.getItem(storageKey) === 'true';
       const baseLikes = parseInt(btn.dataset.likes, 10) || 0;
       const countEl = btn.querySelector('.like-count');
       const iconEl = btn.querySelector('.heart-icon');
 
-      if (isLiked) {
-        btn.classList.add('is-liked');
-        if (iconEl) iconEl.textContent = '♥';
-        if (countEl) countEl.textContent = baseLikes + 1;
-      }
+      const renderLikeState = (liked) => {
+        btn.classList.toggle('is-liked', liked);
+        btn.setAttribute('aria-pressed', String(liked));
+        btn.setAttribute('aria-label', liked ? '取消点赞' : '点赞');
+        if (iconEl) iconEl.textContent = liked ? '♥' : '♡';
+        if (countEl) countEl.textContent = liked ? baseLikes + 1 : baseLikes;
+      };
+
+      renderLikeState(safeStorage.get(storageKey) === 'true');
 
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const likedNow = localStorage.getItem(storageKey) === 'true';
+        const likedNow = safeStorage.get(storageKey) === 'true';
         if (!likedNow) {
-          localStorage.setItem(storageKey, 'true');
-          btn.classList.add('is-liked', 'animating');
-          if (iconEl) iconEl.textContent = '♥';
-          if (countEl) countEl.textContent = baseLikes + 1;
+          safeStorage.set(storageKey, 'true');
+          renderLikeState(true);
+          btn.classList.add('animating');
         } else {
-          localStorage.removeItem(storageKey);
-          btn.classList.remove('is-liked');
-          if (iconEl) iconEl.textContent = '♡';
-          if (countEl) countEl.textContent = baseLikes;
+          safeStorage.remove(storageKey);
+          renderLikeState(false);
         }
         setTimeout(() => btn.classList.remove('animating'), 300);
       });
     });
   }
   initPostLikeButtons();
+
+  // 20. Pause homepage hero animations when scrolled out of view (battery saving)
+  const heroCard = document.querySelector('.author-card--full-image');
+  if (heroCard && 'IntersectionObserver' in window) {
+    const heroObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        heroCard.classList.toggle('hero-paused', !entry.isIntersecting);
+      });
+    }, { threshold: 0.01 });
+    heroObserver.observe(heroCard);
+  }
 })();

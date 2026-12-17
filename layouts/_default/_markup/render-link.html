@@ -1,0 +1,10 @@
+{{- /* 正文链接：站外链接自动新窗口打开并补齐 noopener noreferrer */ -}}
+{{- $dest := .Destination -}}
+{{- $external := false -}}
+{{- $u := urls.Parse $dest -}}
+{{- $siteURL := urls.Parse site.BaseURL -}}
+{{- if and (or (eq $u.Scheme "http") (eq $u.Scheme "https")) (ne $u.Host $siteURL.Host) -}}
+  {{- $external = true -}}
+{{- end -}}
+<a href="{{ $dest }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if $external }} target="_blank" rel="noopener noreferrer" class="is-external-link"{{ end }}>{{ .Text | safeHTML }}</a>
+{{- /* 去掉模板换行产生的尾随空白 */ -}}

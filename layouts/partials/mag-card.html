@@ -1,6 +1,8 @@
 {{ $post := .page }}
 {{ $isLead := eq .size "lead" }}
-{{ $coverUrl := partial "image-url.html" (dict "context" $post "src" $post.Params.cover) }}
+{{ $coverMeta := partial "img-meta.html" (dict "page" $post "src" $post.Params.cover) }}
+{{ $coverUrl := $coverMeta.url }}
+{{ $charCount := $post.Plain | countrunes }}
 <article class="article-card{{ if $isLead }} article-card--lead{{ else }} article-card--standard{{ end }}{{ if not $coverUrl }} article-card--text{{ end }}">
   {{ if $coverUrl }}
     <div class="article-image">
@@ -11,7 +13,7 @@
         {{ end }}
       </div>
       <a href="{{ $post.RelPermalink }}" tabindex="-1" aria-hidden="true">
-        <img src="{{ $coverUrl }}" alt="{{ $post.Title }}" {{ if $.priority }}fetchpriority="high"{{ else }}loading="lazy"{{ end }}>
+        <img src="{{ $coverUrl }}" alt="{{ $post.Title }}"{{ if gt $coverMeta.width 0 }} width="{{ $coverMeta.width }}" height="{{ $coverMeta.height }}"{{ end }} loading="lazy" decoding="async">
       </a>
     </div>
   {{ else }}
@@ -35,7 +37,7 @@
         {{ end }}
       {{ end }}
       <time class="article-date" datetime="{{ $post.Date.Format "2006-01-02" }}">{{ $post.Date.Format "2006-01-02" }}</time>
-      {{ if gt $post.WordCount 0 }}<span class="article-reading-stat">约 {{ $post.WordCount }} 字 · {{ $post.ReadingTime }} 分钟阅读</span>{{ end }}
+      {{ if gt $charCount 0 }}<span class="article-reading-stat">约 {{ $charCount }} 字 · {{ $post.ReadingTime }} 分钟阅读</span>{{ end }}
     </div>
     <h2 class="article-title"><a href="{{ $post.RelPermalink }}">{{ $post.Title }}</a></h2>
     {{ with ($post.Summary | default $post.Description) }}

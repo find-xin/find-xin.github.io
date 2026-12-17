@@ -5,9 +5,14 @@
   {{ $pageTitle := .Title }}{{ if eq .Title "Posts" }}{{ $pageTitle = "全部文章" }}{{ else if eq .Title "Tags" }}{{ $pageTitle = "标签" }}{{ else if eq .Title "Categories" }}{{ $pageTitle = "分类" }}{{ end }}
   {{ $pageDesc := .Description | default site.Params.description }}
   {{ $pageImg := site.Params.heroImage | absURL }}
-  {{ with .Params.cover }}{{ $pageImg = . | absURL }}{{ end }}
+  {{ with .Params.cover }}
+    {{ $coverMeta := partial "img-meta.html" (dict "page" $ "src" .) }}
+    {{ with $coverMeta.url }}{{ $pageImg = . | absURL }}{{ end }}
+  {{ end }}
   <title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ $pageTitle }} · {{ site.Title }}{{ end }}</title>
   <meta name="description" content="{{ $pageDesc }}">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" id="theme-color-meta" content="#f7f8fa">
   <link rel="canonical" href="{{ .Permalink }}">
   <link rel="icon" type="image/svg+xml" href="{{ "favicon.svg" | relURL }}">
 
@@ -25,23 +30,21 @@
 
   <!-- Preload Key LCP Image -->
   {{ if .IsHome }}
-    {{ with site.Params.heroImage }}<link rel="preload" as="image" href="{{ . | relURL }}" fetchpriority="high">{{ end }}
+    {{ with site.Params.heroImage }}
+      <link rel="preload" as="image" href="{{ . | relURL }}"{{ with site.Params.heroImageSrcset }} {{ printf `imagesrcset="%s" imagesizes="(max-width: 580px) calc(100vw - 40px), (max-width: 1400px) calc(100vw - 64px), 1336px"` . | safeHTMLAttr }}{{ end }} fetchpriority="high">
+    {{ end }}
   {{ else }}
     {{ $coverUrl := partial "image-url.html" (dict "context" . "src" .Params.cover) }}
-    {{ with $coverUrl }}<link rel="preload" as="image" href="{{ . }}" fetchpriority="high">{{ end }}
+    {{ $coverBase := path.Base (.Params.cover | default "") }}
+    {{ $coverInContent := and $coverBase (in .RawContent $coverBase) }}
+    {{ if and $coverUrl (or (not .Params.hideCover) $coverInContent) }}
+      <link rel="preload" as="image" href="{{ $coverUrl }}" fetchpriority="high">
+    {{ end }}
   {{ end }}
 
   <!-- DNS Prefetching for External Services -->
   <link rel="dns-prefetch" href="https://giscus.app">
-  <link rel="dns-prefetch" href="https://fonts.googleapis.com">
-  <link rel="dns-prefetch" href="https://fonts.gstatic.com">
-  <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
-
-  <!-- Non-blocking Google Fonts with Zero-FOUC Fallback -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&display=swap"></noscript>
+  {{ if or .Params.math (findRE "\\$[^\\$]+\\$" .RawContent) }}<link rel="dns-prefetch" href="https://cdn.jsdelivr.net">{{ end }}
 
   {{ with .OutputFormats.Get "RSS" }}<link rel="alternate" type="application/rss+xml" href="{{ .RelPermalink }}" title="{{ site.Title }}">{{ end }}
 
@@ -81,34 +84,26 @@
   </script>
   {{ end }}
 
-  <!-- Speculation Rules for Instant Navigation -->
-  <script type="speculationrules">
-  {
-    "prefetch": [
-      {
-        "source": "list",
-        "urls": ["{{ site.Home.RelPermalink }}", "{{ "diary/" | relURL }}", "{{ "posts/" | relURL }}", "{{ "gallery/" | relURL }}", "{{ "resources/" | relURL }}", "{{ site.Params.friendsURL | relURL }}", "{{ site.Params.guestbookURL | relURL }}"]
-      }
-    ]
-  }
-  </script>
-
   <!-- Structured Data JSON-LD -->
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "{{ if .IsPage }}BlogPosting{{ else }}WebSite{{ end }}",
-    "headline": "{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }}{{ end }}",
-    "name": "{{ site.Title }}",
-    "url": "{{ .Permalink }}",
-    "description": "{{ $pageDesc }}",
-    {{ if .IsPage }}"datePublished": "{{ .Date.Format "2006-01-02T15:04:05Z07:00" }}",{{ end }}
-    "author": {
-      "@type": "Person",
-      "name": "{{ site.Params.author }}"
-    }
-  }
-  </script>
+  {{ $schemaType := cond .IsPage "BlogPosting" "WebSite" }}
+  {{ $schemaHeadline := cond .IsHome site.Title .Title }}
+  {{ $schema := dict
+    "@context" "https://schema.org"
+    "@type" $schemaType
+    "headline" $schemaHeadline
+    "name" site.Title
+    "url" .Permalink
+    "description" $pageDesc
+    "image" $pageImg
+    "author" (dict "@type" "Person" "name" site.Params.author)
+  }}
+  {{ if .IsPage }}
+    {{ $schema = merge $schema (dict
+      "datePublished" (.Date.Format "2006-01-02T15:04:05Z07:00")
+      "dateModified" (.Lastmod.Format "2006-01-02T15:04:05Z07:00")
+    ) }}
+  {{ end }}
+  <script type="application/ld+json">{{ $schema | jsonify | safeJS }}</script>
 </head>
 <body id="top"{{ if .IsHome }} class="is-home"{{ end }}>
   {{ if .IsPage }}<div id="reading-progress" class="reading-progress" aria-hidden="true"></div>{{ end }}

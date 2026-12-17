@@ -6,7 +6,7 @@
     <header class="diary-detail-header">
       <div class="diary-author-meta">
         <div class="diary-author-left">
-          <img class="diary-author-avatar-lg" src="{{ site.Params.avatar | relURL }}" alt="{{ site.Params.author }}" width="44" height="44">
+          <img class="diary-author-avatar-lg" src="{{ site.Params.avatar | relURL }}" alt="{{ site.Params.author }}" width="44" height="44" decoding="async">
           <div class="diary-author-info-text">
             <span class="diary-author-name">{{ site.Params.author }}</span>
             <div class="diary-author-sub">
@@ -21,16 +21,17 @@
 
       <h1 class="diary-detail-title">{{ .Title }}</h1>
 
-      {{ with .Params.tags }}
+      {{ with (.GetTerms "tags") }}
         <div class="diary-detail-tags">
           {{ range . }}
-            <a class="diary-detail-tag" href="{{ printf "tags/%s/" (. | urlize) | relURL }}">#{{ . }}</a>
+            <a class="diary-detail-tag" href="{{ .RelPermalink }}">#{{ .LinkTitle }}</a>
           {{ end }}
         </div>
       {{ end }}
     </header>
 
-    {{ $coverUrl := partial "image-url.html" (dict "context" . "src" .Params.cover) }}
+    {{ $coverMeta := partial "img-meta.html" (dict "page" . "src" .Params.cover) }}
+    {{ $coverUrl := $coverMeta.url }}
     {{ $coverBase := path.Base (.Params.cover | default "") }}
     {{ $inContent := false }}
     {{ if $coverBase }}
@@ -40,7 +41,7 @@
     {{ end }}
     {{ if and $coverUrl (not .Params.hideCover) (not $inContent) }}
       <figure class="diary-detail-cover">
-        <img src="{{ $coverUrl }}" alt="{{ $.Title }}" fetchpriority="high">
+        <img src="{{ $coverUrl }}" alt="{{ $.Title }}"{{ if gt $coverMeta.width 0 }} width="{{ $coverMeta.width }}" height="{{ $coverMeta.height }}"{{ end }} fetchpriority="high" decoding="async">
       </figure>
     {{ end }}
 
@@ -73,6 +74,7 @@
       </div>
     </div>
 
+    {{ if or .PrevInSection .NextInSection }}
     <nav class="diary-nav-bar" aria-label="相邻日记">
       {{ with .PrevInSection }}
         <a class="diary-nav-item prev" href="{{ .RelPermalink }}">
@@ -91,6 +93,7 @@
         <div class="diary-nav-placeholder"></div>
       {{ end }}
     </nav>
+    {{ end }}
   </article>
 </section>
 {{ end }}

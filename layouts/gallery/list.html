@@ -3,6 +3,13 @@
 {{ $photographyImages := where $allImages "category" "photography" }}
 {{ $dailyImages := where $allImages "category" "daily" }}
 {{ $animeImages := where $allImages "category" "anime" }}
+{{ $photoCount := len $photographyImages }}
+{{ $dailyCount := len $dailyImages }}
+{{ $animeCount := len $animeImages }}
+{{ $themeCount := 0 }}
+{{ if gt $photoCount 0 }}{{ $themeCount = add $themeCount 1 }}{{ end }}
+{{ if gt $dailyCount 0 }}{{ $themeCount = add $themeCount 1 }}{{ end }}
+{{ if gt $animeCount 0 }}{{ $themeCount = add $themeCount 1 }}{{ end }}
 
 <section class="album-page shell">
   <!-- 头部：与日记/归档保持统一的杂志风规范，移除多余的返回首页按钮 -->
@@ -14,29 +21,35 @@
         <p class="album-desc">{{ .Description | default "记录镜头里的光影、生活里的切片，与静谧夜晚的二次元世界。" }}</p>
       </div>
       <div class="album-stats-badge">
-        <span>🖼️ 共 {{ len $allImages }} 幅作品 · 3 个主题</span>
+        <span>🖼️ 共 {{ len $allImages }} 幅作品 · {{ $themeCount }} 个主题</span>
       </div>
     </div>
 
     <!-- 顶部分类导航（与日记分类规范统一） -->
     <div class="album-toolbar">
       <div class="album-filter-tabs" role="tablist" aria-label="相册分类切换">
-        <button class="album-filter-tab active" type="button" data-cat="all">
+        <button class="album-filter-tab active" type="button" role="tab" aria-selected="true" data-cat="all">
           <span>✨ 全部作品</span>
           <span class="tab-count">{{ len $allImages }}</span>
         </button>
-        <button class="album-filter-tab" type="button" data-cat="photography">
+        {{ if gt $photoCount 0 }}
+        <button class="album-filter-tab" type="button" role="tab" aria-selected="false" data-cat="photography">
           <span>📷 摄影</span>
-          <span class="tab-count">{{ len $photographyImages }}</span>
+          <span class="tab-count">{{ $photoCount }}</span>
         </button>
-        <button class="album-filter-tab" type="button" data-cat="daily">
+        {{ end }}
+        {{ if gt $dailyCount 0 }}
+        <button class="album-filter-tab" type="button" role="tab" aria-selected="false" data-cat="daily">
           <span>☕ 日常</span>
-          <span class="tab-count">{{ len $dailyImages }}</span>
+          <span class="tab-count">{{ $dailyCount }}</span>
         </button>
-        <button class="album-filter-tab" type="button" data-cat="anime">
+        {{ end }}
+        {{ if gt $animeCount 0 }}
+        <button class="album-filter-tab" type="button" role="tab" aria-selected="false" data-cat="anime">
           <span>🎨 动漫</span>
-          <span class="tab-count">{{ len $animeImages }}</span>
+          <span class="tab-count">{{ $animeCount }}</span>
         </button>
+        {{ end }}
       </div>
     </div>
   </header>
@@ -51,6 +64,7 @@
         {{ if not (in $photoTags .) }}{{ $photoTags = $photoTags | append . }}{{ end }}
       {{ end }}
     {{ end }}
+    {{ if gt $photoCount 0 }}
     <section class="album-section" id="section-photography" data-category="photography">
       <div class="album-section-header">
         <div class="album-section-meta">
@@ -79,12 +93,12 @@
       </div>
 
       <div class="album-grid" data-category="photography">
-        {{ range $photographyImages }}
+        {{ range $index, $_ := $photographyImages }}
           {{ $tagsStr := delimit .tags " " }}
           <figure class="album-card" id="album-{{ .number }}" data-category="photography" data-tags="{{ $tagsStr }}">
             <div class="album-card-media">
               <a class="gallery-open" href="{{ .original | default .image | relURL }}" data-image="{{ .image | relURL }}" data-caption="{{ .caption | default (printf "摄影 %v" .number) }}" data-category="摄影" data-date="{{ .date }}" data-tags="{{ delimit .tags " · " }}">
-                <img src="{{ .image | relURL }}" alt="{{ .caption }}" style="aspect-ratio: {{ .ratio }}" loading="lazy">
+                <img src="{{ .thumb | default .image | relURL }}" alt="{{ .caption }}" style="aspect-ratio: {{ .ratio }}" loading="{{ if lt $index 2 }}eager{{ else }}lazy{{ end }}" decoding="async"{{ if eq $index 0 }} fetchpriority="high"{{ end }}>
                 <div class="album-card-overlay">
                   <span class="album-view-icon">🔍 放大欣赏</span>
                 </div>
@@ -116,6 +130,7 @@
       </div>
       <div class="album-empty-msg" style="display: none;">🍃 该标签下暂无匹配照片</div>
     </section>
+    {{ end }}
 
     <!-- 2. 日常相册 -->
     {{ $dailyTags := slice }}
@@ -124,6 +139,7 @@
         {{ if not (in $dailyTags .) }}{{ $dailyTags = $dailyTags | append . }}{{ end }}
       {{ end }}
     {{ end }}
+    {{ if gt $dailyCount 0 }}
     <section class="album-section" id="section-daily" data-category="daily">
       <div class="album-section-header">
         <div class="album-section-meta">
@@ -152,12 +168,12 @@
       </div>
 
       <div class="album-grid" data-category="daily">
-        {{ range $dailyImages }}
+        {{ range $index, $_ := $dailyImages }}
           {{ $tagsStr := delimit .tags " " }}
           <figure class="album-card" id="album-{{ .number }}" data-category="daily" data-tags="{{ $tagsStr }}">
             <div class="album-card-media">
               <a class="gallery-open" href="{{ .original | default .image | relURL }}" data-image="{{ .image | relURL }}" data-caption="{{ .caption | default (printf "日常 %v" .number) }}" data-category="日常" data-date="{{ .date }}" data-tags="{{ delimit .tags " · " }}">
-                <img src="{{ .image | relURL }}" alt="{{ .caption }}" style="aspect-ratio: {{ .ratio }}" loading="lazy">
+                <img src="{{ .thumb | default .image | relURL }}" alt="{{ .caption }}" style="aspect-ratio: {{ .ratio }}" loading="{{ if lt (add $photoCount $index) 2 }}eager{{ else }}lazy{{ end }}" decoding="async"{{ if and (eq $photoCount 0) (eq $index 0) }} fetchpriority="high"{{ end }}>
                 <div class="album-card-overlay">
                   <span class="album-view-icon">🔍 放大欣赏</span>
                 </div>
@@ -189,6 +205,7 @@
       </div>
       <div class="album-empty-msg" style="display: none;">🍃 该标签下暂无匹配照片</div>
     </section>
+    {{ end }}
 
     <!-- 3. 动漫相册 (包含所有型月原画与收藏) -->
     {{ $animeTags := slice }}
@@ -197,6 +214,7 @@
         {{ if not (in $animeTags .) }}{{ $animeTags = $animeTags | append . }}{{ end }}
       {{ end }}
     {{ end }}
+    {{ if gt $animeCount 0 }}
     <section class="album-section" id="section-anime" data-category="anime">
       <div class="album-section-header">
         <div class="album-section-meta">
@@ -225,12 +243,12 @@
       </div>
 
       <div class="album-grid" data-category="anime">
-        {{ range sort $animeImages "number" "desc" }}
+        {{ range $index, $_ := sort $animeImages "number" "desc" }}
           {{ $tagsStr := delimit .tags " " }}
           <figure class="album-card" id="album-{{ .number }}" data-category="anime" data-tags="{{ $tagsStr }}">
             <div class="album-card-media">
               <a class="gallery-open" href="{{ .original | default .image | relURL }}" data-image="{{ .image | relURL }}" data-caption="{{ .caption | default (printf "动漫收藏 %v" .number) }}" data-category="动漫" data-date="{{ .date }}" data-tags="{{ delimit .tags " · " }}">
-                <img src="{{ .image | relURL }}" alt="{{ .caption }}" style="aspect-ratio: {{ .ratio }}" loading="lazy">
+                <img src="{{ .thumb | default .image | relURL }}" alt="{{ .caption }}" style="aspect-ratio: {{ .ratio }}" loading="{{ if lt (add $photoCount $dailyCount $index) 2 }}eager{{ else }}lazy{{ end }}" decoding="async"{{ if and (eq $photoCount 0) (eq $dailyCount 0) (eq $index 0) }} fetchpriority="high"{{ end }}>
                 <div class="album-card-overlay">
                   <span class="album-view-icon">🔍 放大欣赏</span>
                 </div>
@@ -262,6 +280,7 @@
       </div>
       <div class="album-empty-msg" style="display: none;">🍃 该标签下暂无匹配照片</div>
     </section>
+    {{ end }}
 
   </div>
 </section>

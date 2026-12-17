@@ -223,7 +223,8 @@ youshu-night/
 │       ├── posts/               # 文章封面及正文插图
 │       ├── photography/         # 摄影大片原图与 WebP
 │       ├── daily/               # 日常生活记录照片
-│       └── gallery/             # 动漫/插画/收藏图库
+│       ├── friends/             # 友链页 96px 轻量头像
+│       └── gallery/             # 动漫/插画/收藏图库（thumbs/ 存放列表页专用缩略图）
 ├── data/
 │   └── gallery.yaml             # 相册数据库（在此登记照片信息、长宽比、标签、拍摄日期与分类）
 ├── layouts/                     # Hugo 页面模板（HTML）
@@ -412,7 +413,8 @@ likes: 6                             # 初始点赞数
 
 #### 手动在 `data/gallery.yaml` 添加照片记录：
 ```yaml
-- image: /images/photography/shanghai-tower.webp   # 图片访问路径
+- image: /images/photography/shanghai-tower.webp   # 图片访问路径（灯箱大图）
+  thumb: /images/photography/thumbs/shanghai-tower.webp # 可选：网格缩略图（控制台会自动生成）
   category: photography                          # 分区：photography | daily | anime
   ratio: 1.5                                     # 图片长宽比（宽 ÷ 高），如 3:2 为 1.5
   number: "44"                                   # 唯一递增编号（双引号包裹）
@@ -422,7 +424,7 @@ likes: 6                             # 初始点赞数
   original: /images/photography/shanghai-tower.webp # 原图访问路径
 ```
 
-> 💡 **提示**：推荐使用控制台的「光影相册管理」，点选图片即可自动由系统完成比例测量、转码与 YAML 写入，免去手动操作。
+> 💡 **提示**：推荐使用控制台的「光影相册管理」，点选图片即可自动由系统完成比例测量、WebP 转码、640px 网格缩略图生成与 YAML 写入，免去手动操作（列表页只加载缩略图，灯箱内才按需加载完整大图）。
 
 ---
 

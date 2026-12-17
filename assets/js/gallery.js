@@ -1,11 +1,10 @@
 (() => {
-  // Elements
   const tabBtns = document.querySelectorAll('.album-filter-tab, .album-tab-btn');
   const sections = document.querySelectorAll('.album-section');
   const dialog = document.querySelector('.lightbox');
 
   // Category Tab Switching
-  const switchCategory = (cat) => {
+  const switchCategory = (cat, updateURL = true) => {
     tabBtns.forEach(btn => {
       const isActive = btn.dataset.cat === cat;
       btn.classList.toggle('active', isActive);
@@ -13,19 +12,14 @@
     });
 
     sections.forEach(sec => {
-      if (cat === 'all' || sec.dataset.category === cat) {
-        sec.style.display = '';
-        sec.classList.remove('is-hidden');
-      } else {
-        sec.style.display = 'none';
-        sec.classList.add('is-hidden');
-      }
+      const hide = cat !== 'all' && sec.dataset.category !== cat;
+      sec.hidden = hide;
+      sec.classList.toggle('is-hidden', hide);
     });
 
-    if (cat !== 'all') {
-      history.replaceState(null, '', '#' + cat);
-    } else {
-      history.replaceState(null, '', window.location.pathname);
+    if (updateURL) {
+      const base = window.location.pathname + window.location.search;
+      history.replaceState(null, '', cat === 'all' ? base : `${base}#${encodeURIComponent(cat)}`);
     }
   };
 
@@ -35,7 +29,6 @@
 
   // Tag Filtering within each section
   sections.forEach(sec => {
-    const secCat = sec.dataset.category;
     const tagBtns = sec.querySelectorAll('.tag-filter-btn');
     const cards = sec.querySelectorAll('.album-card');
     const emptyMsg = sec.querySelector('.album-empty-msg');
@@ -49,12 +42,8 @@
       cards.forEach(card => {
         const cardTags = (card.dataset.tags || '').split(' ').filter(Boolean);
         const match = (tag === 'all') || cardTags.includes(tag);
-        if (match) {
-          card.style.display = '';
-          visibleCount++;
-        } else {
-          card.style.display = 'none';
-        }
+        card.hidden = !match;
+        if (match) visibleCount++;
       });
 
       if (emptyMsg) {
@@ -77,10 +66,29 @@
     });
   });
 
-  // Handle URL hash on load
-  const initialHash = window.location.hash.replace('#', '');
-  if (['photography', 'daily', 'anime'].includes(initialHash)) {
-    switchCategory(initialHash);
+  // Handle URL hash on load (只切换到实际存在的相册分区)
+  const initialHashRaw = window.location.hash.replace('#', '');
+  let initialHash = initialHashRaw;
+  try { initialHash = decodeURIComponent(initialHashRaw); } catch (_) {}
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (initialHash.startsWith('album-')) {
+    // 搜索索引直达具体照片：切换到对应分区后滚动定位并短暂高亮
+    const targetCard = document.getElementById(initialHash);
+    if (targetCard) {
+      const targetSection = targetCard.closest('.album-section');
+      if (targetSection && targetSection.dataset.category) {
+        switchCategory(targetSection.dataset.category, false);
+      }
+      requestAnimationFrame(() => {
+        targetCard.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+        targetCard.classList.add('is-highlighted');
+        setTimeout(() => targetCard.classList.remove('is-highlighted'), 2400);
+      });
+    }
+  } else if (['photography', 'daily', 'anime'].includes(initialHash) &&
+      Array.from(sections).some(sec => sec.dataset.category === initialHash)) {
+    switchCategory(initialHash, false);
   }
 
   // Lightbox Implementation
@@ -100,9 +108,11 @@
   let currentIndex = 0;
 
   const getVisibleLinks = () => {
-    const albumLinks = Array.from(document.querySelectorAll('.album-section:not(.is-hidden) .album-card:not([style*="display: none"]) .gallery-open'));
+    const albumLinks = Array.from(document.querySelectorAll(
+      '.album-section:not(.is-hidden) .album-card:not([hidden]) .gallery-open'
+    ));
     if (albumLinks.length) return albumLinks;
-    return Array.from(document.querySelectorAll('.home-gallery-card.gallery-open, .gallery-open'));
+    return Array.from(document.querySelectorAll('.gallery-open'));
   };
 
   const showLightboxImage = (index) => {
@@ -111,8 +121,8 @@
     const link = currentVisibleLinks[currentIndex];
 
     lbImage.src = link.dataset.image;
-    lbImage.alt = link.dataset.caption;
-    if (lbCaption) lbCaption.textContent = link.dataset.caption;
+    lbImage.alt = link.dataset.caption || '';
+    if (lbCaption) lbCaption.textContent = link.dataset.caption || '';
     if (lbCategory) lbCategory.textContent = link.dataset.category || '';
     if (lbTags) {
       const parts = [];
@@ -120,8 +130,13 @@
       if (link.dataset.tags) parts.push(`🏷️ ${link.dataset.tags}`);
       lbTags.textContent = parts.join('   ');
     }
-    if (lbCount) lbCount.textContent = `${String(currentIndex + 1).padStart(2, '0')} / ${String(currentVisibleLinks.length).padStart(2, '0')}`;
-    if (lbOriginal) lbOriginal.href = link.dataset.original || link.dataset.image || link.href;
+    if (lbCount) {
+      lbCount.textContent = `${String(currentIndex + 1).padStart(2, '0')} / ${String(currentVisibleLinks.length).padStart(2, '0')}`;
+    }
+    if (lbOriginal) {
+      // href 指向原图（若存在 original），data-image 是压缩后的展示图
+      lbOriginal.href = link.dataset.original || link.href || link.dataset.image;
+    }
   };
 
   document.addEventListener('click', (e) => {
@@ -150,6 +165,10 @@
 
   dialog.addEventListener('close', () => {
     document.body.classList.remove('viewing-art');
+    // 释放灯箱大图解码缓存，避免关闭后继续占用内存
+    lbImage.removeAttribute('src');
+    currentVisibleLinks = [];
+    currentIndex = 0;
   });
 
   dialog.addEventListener('click', (e) => {
@@ -172,6 +191,16 @@
   let touchEndX = 0;
   let touchEndY = 0;
 
+  const handleSwipe = () => {
+    const diffX = touchEndX - touchStartX;
+    const diffY = touchEndY - touchStartY;
+    if (Math.abs(diffX) > 45 && Math.abs(diffX) > Math.abs(diffY) * 1.4) {
+      showLightboxImage(diffX < 0 ? currentIndex + 1 : currentIndex - 1);
+    } else if (diffY > 90 && Math.abs(diffY) > Math.abs(diffX) * 2) {
+      dialog.close();
+    }
+  };
+
   dialog.addEventListener('touchstart', (e) => {
     if (e.touches.length > 0) {
       touchStartX = e.touches[0].screenX;
@@ -186,19 +215,4 @@
       handleSwipe();
     }
   }, { passive: true });
-
-  const handleSwipe = () => {
-    const diffX = touchEndX - touchStartX;
-    const diffY = touchEndY - touchStartY;
-    // Horizontal swipe threshold: 45px, horizontal dominance
-    if (Math.abs(diffX) > 45 && Math.abs(diffX) > Math.abs(diffY) * 1.4) {
-      if (diffX < 0) {
-        showLightboxImage(currentIndex + 1); // Swipe left -> Next
-      } else {
-        showLightboxImage(currentIndex - 1); // Swipe right -> Prev
-      }
-    } else if (diffY > 90 && Math.abs(diffY) > Math.abs(diffX) * 2) {
-      dialog.close(); // Swipe down -> Close
-    }
-  };
 })();
