@@ -2,10 +2,10 @@
 title: '继分界线'
 date: 2026-12-28T20:54:49+08:00
 draft: false
-mood: '惬意'
+mood: '思索 💡'
 cover: 'attachments/IMG_20260101_224947.webp'
 hideCover: true
-tags: ['blog', '日常']
+tags: ["blog", "日常"]
 likes: 0
 ---
 
