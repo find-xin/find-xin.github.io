@@ -85,7 +85,7 @@
           {{ $coverUrl := $coverMeta.url }}
           {{ if $coverUrl }}
             <div class="home-diary-cover-wrap">
-              <img src="{{ $coverUrl }}" alt="{{ .Title }}"{{ if gt $coverMeta.width 0 }} width="{{ $coverMeta.width }}" height="{{ $coverMeta.height }}"{{ end }} loading="lazy" decoding="async">
+              <img src="{{ $coverUrl }}" alt="{{ .Title }}"{{ if gt $coverMeta.width 0 }} width="{{ $coverMeta.width }}" height="{{ $coverMeta.height }}"{{ end }} loading="lazy" decoding="async" fetchpriority="low">
               <div class="home-diary-badges-row">
                 {{ range (.GetTerms "diary_categories") }}<span class="diary-badge diary-badge-cat">{{ .LinkTitle }}</span>{{ end }}
                 {{ with .Params.mood }}<span class="diary-badge diary-badge-mood">{{ . }}</span>{{ else }}{{ with .Params.weather }}<span class="diary-badge diary-badge-mood">{{ . }}</span>{{ end }}{{ end }}
@@ -153,7 +153,7 @@
     {{ range $homeSamples }}
       <a class="home-gallery-card gallery-open" href="{{ .original | default .image | relURL }}" data-image="{{ .image | relURL }}" data-caption="{{ .caption }}" data-category="{{ if eq .category "photography" }}摄影{{ else if eq .category "daily" }}日常{{ else }}动漫{{ end }}" data-date="{{ .date }}" data-tags="{{ delimit .tags " · " }}" title="{{ .caption }}">
         <div class="home-gallery-media">
-          <img src="{{ .thumb | default .image | relURL }}" alt="{{ .caption }}" loading="lazy" decoding="async">
+          <img src="{{ .thumb | default .image | relURL }}" alt="{{ .caption }}" loading="lazy" decoding="async" fetchpriority="low">
           <div class="home-gallery-overlay">
             <span class="home-gallery-zoom">🔍 放大欣赏</span>
           </div>

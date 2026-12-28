@@ -15,5 +15,5 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
-<img src="{{ $dest }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if gt $width 0 }} width="{{ $width }}" height="{{ $height }}"{{ end }} loading="{{ if $isCover }}eager{{ else }}lazy{{ end }}" decoding="async"{{ if $isCover }} fetchpriority="high"{{ end }}>
+<img src="{{ $dest }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if gt $width 0 }} width="{{ $width }}" height="{{ $height }}"{{ end }} loading="{{ if $isCover }}eager{{ else }}lazy{{ end }}" decoding="async"{{ if $isCover }} fetchpriority="high"{{ else }} fetchpriority="low"{{ end }}>
 {{- /* 去掉模板换行产生的尾随空白 */ -}}

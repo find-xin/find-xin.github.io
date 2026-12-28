@@ -5685,3 +5685,191 @@ body.dark-mode .search-result-badge--gallery {
 }
 
 
+
+/* ==========================================================================
+   Fine Polish on Original Layout (subtle refinements only)
+   ========================================================================== */
+
+/* 1. Hero profile panel: slightly wider on desktop so the bio sits on one line */
+@media (min-width: 581px) {
+  .author-card-profile {
+    width: min(304px, calc(100% - 80px));
+  }
+}
+.author-bio {
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+/* 2. Lead article card: align the side column from top with footer pinned bottom */
+@media (min-width: 769px) {
+  .article-card--lead {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+  .article-card--lead .article-image {
+    width: 100%;
+    min-width: 0;
+  }
+}
+.article-card--lead .article-content {
+  justify-content: flex-start;
+  padding: 36px 40px;
+}
+.article-card--lead .article-summary {
+  margin-bottom: 0;
+}
+.article-card--lead .article-footer {
+  margin-top: auto;
+  padding-top: 22px;
+}
+@media (max-width: 768px) {
+  .article-card--lead .article-content {
+    padding: 24px;
+  }
+}
+@media (max-width: 580px) {
+  .article-card--lead .article-content {
+    padding: 20px 20px 22px;
+  }
+  .article-card--lead .article-footer {
+    padding-top: 14px;
+  }
+}
+
+/* 3. Mobile filter tabs: one clean scrollable row instead of awkward wrapping */
+@media (max-width: 640px) {
+  .diary-filter-tabs,
+  .posts-filter-tabs,
+  .album-filter-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .diary-filter-tabs::-webkit-scrollbar,
+  .posts-filter-tabs::-webkit-scrollbar,
+  .album-filter-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .diary-filter-tab,
+  .posts-filter-tab,
+  .album-filter-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+
+/* 4. Mobile footer: keep all links on one neat row on common phone widths */
+@media (max-width: 768px) {
+  .footer-links {
+    gap: 0.5rem 0.75rem;
+  }
+  .footer-links a {
+    font-size: 0.78rem;
+  }
+}
+@media (max-width: 390px) {
+  .footer-links {
+    gap: 0.45rem 0.6rem;
+  }
+  .footer-links a {
+    font-size: 0.75rem;
+  }
+}
+
+/* 5. Mobile post meta: avoid a stray leading dot when meta wraps to a second line */
+@media (max-width: 580px) {
+  .post-meta {
+    gap: 6px 10px;
+  }
+  .post-reading-stat {
+    font-size: 12.5px;
+  }
+  .post-reading-stat::before {
+    display: none;
+  }
+}
+
+/* Fine polish: reserve space for the floating back-to-top button at page end on mobile */
+@media (max-width: 768px) {
+  .footer.site-footer {
+    padding-bottom: 4.25rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .back-to-top {
+    width: 38px;
+    height: 38px;
+    bottom: 18px;
+    right: 18px;
+  }
+}
+
+/* ==========================================================================
+   Fine Polish Round 2: responsive robustness & typography
+   ========================================================================== */
+
+/* Tablet-width navigation: avoid squeezing 8 links before the mobile breakpoint */
+@media (max-width: 920px) {
+  .header.navbar-bubble .nav-container {
+    max-width: calc(100% - 24px);
+  }
+  .nav-menu {
+    display: none;
+  }
+  .mobile-menu {
+    display: block;
+  }
+  .theme-label {
+    display: none;
+  }
+  .header-search-kbd {
+    display: none;
+  }
+}
+
+/* Balanced headings and cleaner rags in Chinese/English body text */
+.section-title,
+.archive-title,
+.posts-title,
+.diary-title,
+.album-title,
+.resources-title,
+.page-title,
+.post-title,
+.diary-detail-title,
+.empty-page-title,
+.article-title,
+.diary-card-title,
+.home-diary-title,
+.posts-card-title {
+  text-wrap: balance;
+}
+.post-content p,
+.diary-detail-content p,
+.article-summary,
+.diary-card-snippet,
+.home-diary-summary,
+.posts-card-summary {
+  text-wrap: pretty;
+}
+
+/* Small phones: compact footer links on one row, no orphan separator dot */
+@media (max-width: 360px) {
+  .footer-links {
+    gap: 0.4rem 0.28rem;
+  }
+  .footer-links a {
+    font-size: 0.7rem;
+  }
+  .footer-brand {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .footer-sep {
+    display: none;
+  }
+}
